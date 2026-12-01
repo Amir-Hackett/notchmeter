@@ -44,7 +44,8 @@ struct OpenAIRates: Equatable, Sendable {
 }
 
 /// Prices as published on developers.openai.com/api/docs/pricing and on the per-model pages under
-/// developers.openai.com/api/docs/models, snapshot 2026-09-02 (`OpenAIPricing.snapshotDate`). The rows, the two
+/// developers.openai.com/api/docs/models, snapshot 2026-12-01 (`OpenAIPricing.snapshotDate`): the GPT-6 rows were read
+/// that day, and the rows under them on 2026-09-02 and not re-read since. The rows, the two
 /// rules below them and what each leaves unpriced are written out in docs/accuracy.md.
 ///
 /// A lookup is an **exact match on the model id**, never a prefix scan: an id the table does not hold is reported
@@ -53,7 +54,7 @@ struct OpenAIRates: Equatable, Sendable {
 /// in the table without shadowing another. The one id rewritten before lookup is a dated snapshot, which the page
 /// prices identically to the undated id it snapshots.
 enum OpenAIPricing {
-    static let snapshotDate = "2026-09-02"
+    static let snapshotDate = "2026-12-01"
 
     /// Keyed by exact model id, holding the standard tier only: Batch, Flex, Priority and Fast mode are separate
     /// published tables, and a rollout does not record which tier a turn ran on.

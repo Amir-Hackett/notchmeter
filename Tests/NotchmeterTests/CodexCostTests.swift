@@ -213,6 +213,25 @@ import Testing
         #expect(OpenAIPricing.estimate("gpt-6.2-sol")?.source == .builtIn(OpenAIPricing.snapshotDate))
     }
 
+    /// The guess is for OpenAI's own turns. A rollout whose `session_meta` names another provider (Codex run against
+    /// a local model) keeps an unlisted id at nothing and named, since no OpenAI row is a rate for it; an id that
+    /// does have a row is priced at it whatever the provider, as before; and a rollout that names OpenAI is guessed.
+    @Test func aTurnOnAnotherProviderIsNeverGuessed() {
+        func meta(_ provider: String) -> String {
+            #"{"timestamp":"2026-09-01T13:59:00.000Z","type":"session_meta","payload":{"id":"t1","cwd":"/Users/someone/Developer/notchmeter","originator":"codex_cli_rs","cli_version":"1.0.0","model_provider":"\#(provider)"}}"#
+        }
+        let turn = record("resp_a", input: 200_000, cached: 0, output: 0)
+        let local = priced([meta("ollama"), turnContext(model: "qwen3-coder"), turn].joined(separator: "\n"))
+        #expect(local.cost == 0)
+        #expect(local.unpriced == ["qwen3-coder"])
+        #expect(local.entries.first?.provider == "ollama")
+        let listed = priced([meta("azure"), turnContext(model: "gpt-6.2-sol"), turn].joined(separator: "\n"))
+        #expect(abs(listed.cost - 0.4) < 1e-9)
+        let openAI = priced([meta("openai"), turnContext(model: "codex-auto-review"), turn].joined(separator: "\n"))
+        #expect(abs(openAI.cost - 0.4) < 1e-9)
+        #expect(openAI.unpriced.isEmpty)
+    }
+
     /// A rollout an older Codex wrote carries `token_count` events instead; `last_token_usage` is the turn that
     /// just finished, so the events add up to the session rather than double-counting the running total.
     @Test func legacyTokenCountEventsArePricedFromTheLastTurn() {
