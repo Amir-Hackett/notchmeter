@@ -191,6 +191,105 @@
       "longContext": 272000
     },
     {
+      "id": "gpt-6.2-astra",
+      "effective": "2026-11-17",
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "cacheWrite": 10,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6.2-astra-law",
+      "effective": "2026-11-17",
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "cacheWrite": 10,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6.2-astra-healthcare",
+      "effective": "2026-11-17",
+      "input": 8,
+      "cachedInput": 0.4,
+      "output": 40,
+      "cacheWrite": 10,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6.2-sol-healthcare",
+      "effective": "2026-11-17",
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "cacheWrite": 2.5,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "effective": "2026-09-02",
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "cacheWrite": 2.5,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "effective": "2026-09-02",
+      "input": 1,
+      "cachedInput": 0.05,
+      "output": 5,
+      "cacheWrite": 1.25,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6-astra",
+      "effective": "2026-09-02",
+      "input": 10,
+      "cachedInput": 1,
+      "output": 50,
+      "cacheWrite": 12.5,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6-sol",
+      "effective": "2026-09-02",
+      "input": 2,
+      "cachedInput": 0.2,
+      "output": 10,
+      "cacheWrite": 2.5,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6-luna",
+      "effective": "2026-09-02",
+      "input": 0.1,
+      "cachedInput": 0.01,
+      "output": 0.5,
+      "cacheWrite": 0.125,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6-cyber",
+      "effective": "2026-09-02",
+      "input": 20,
+      "cachedInput": 2,
+      "output": 100,
+      "cacheWrite": 25,
+      "longContext": 272000
+    },
+    {
+      "id": "gpt-6-rosalind",
+      "effective": "2026-09-02",
+      "input": 10,
+      "cachedInput": 1,
+      "output": 50,
+      "cacheWrite": 12.5,
+      "longContext": 272000
+    },
+    {
       "id": "gpt-5.6-sol",
       "effective": "2026-09-02",
       "input": 4,

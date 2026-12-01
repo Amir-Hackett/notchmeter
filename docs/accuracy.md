@@ -413,7 +413,14 @@ A `TokenUsage` carries `input_tokens`, `cached_input_tokens`, `cache_write_input
 
 | Model | Input | Cached input | Cache write | Output | >272K tier |
 |---|---|---|---|---|---|
-| gpt-6.2-sol (added 2026-12-01, two weeks after its 2026-11-17 launch; 30-minute write, the 12-hour write is not modelled) | $2.00 | $0.10 | $2.50 | $10.00 | yes |
+| gpt-6.2-astra, gpt-6.2-astra-law, gpt-6.2-astra-healthcare | $8.00 | $0.40 | $10.00 | $40.00 | yes |
+| gpt-6.2-sol (added 2026-12-01, two weeks after its 2026-11-17 launch), gpt-6.2-sol-healthcare | $2.00 | $0.10 | $2.50 | $10.00 | yes |
+| gpt-6.1-sol | $2.00 | $0.10 | $2.50 | $10.00 | yes |
+| gpt-6.1-terra | $1.00 | $0.05 | $1.25 | $5.00 | yes |
+| gpt-6-astra, gpt-6-rosalind | $10.00 | $1.00 | $12.50 | $50.00 | yes |
+| gpt-6-sol | $2.00 | $0.20 | $2.50 | $10.00 | yes |
+| gpt-6-luna | $0.10 | $0.01 | $0.125 | $0.50 | yes |
+| gpt-6-cyber | $20.00 | $2.00 | $25.00 | $100.00 | yes |
 | gpt-5.6-sol | $4.00 | $0.40 | $5.00 | $20.00 | yes |
 | gpt-5.6-terra | $2.00 | $0.20 | $2.50 | $12.00 | yes |
 | gpt-5.6-luna | $0.20 | $0.02 | $0.25 | $1.20 | yes |
@@ -443,6 +450,8 @@ A `TokenUsage` carries `input_tokens`, `cached_input_tokens`, `cache_write_input
 | o4-mini | $1.10 | $0.275 | not billed | $4.40 | — |
 
 **How an id finds its row.** By **exact match on the id**, never by prefix. A `provider/model` id is reduced to the part after the slash and the id is lower-cased first, and a trailing date snapshot is stripped (`gpt-5-mini-2025-08-07` → `gpt-5-mini`) because the page lists a dated id and the id it snapshots at the same price. Nothing else is rewritten, so an id the table does not hold cannot land on a shorter row that happens to be a prefix of it: `gpt-5.6-nova` is not priced as `gpt-5.6`, and `gpt-5.4-cyber` is not priced as `gpt-5.4`. Until 2026-09-02 the lookup was a prefix scan in table order and did exactly that, which is why `unlistedIdsAreNamedRatherThanCollapsed` now pins every id in the table resolving to its own row and a set of unlisted family members resolving to none. Where the page prices no cached rate (the `pro` tiers, which do not serve the prompt cache) the input rate is used for cached tokens too, so a cached count that should never arrive cannot come out cheaper than it was. Each `-codex` id carries the row **its own model page** publishes; the pricing table lists only `gpt-5.3-codex`, and nothing is inferred from the numbered model a Codex variant is built on.
+
+**An id with no row is guessed, never counted as free.** Since 2026-12-01 every GPT-6 row on the page is in the table (read that day; the cache-write column is the 30-minute write, and the 12-hour write, twice that, is not modelled because a rollout's `cache_write_input_tokens` does not say which retention a write bought; the Law, Rosalind and Healthcare rows are the page's promotional rates "at least through December 31, 2026"). An id the exact lookup still cannot place is priced by `OpenAIPricing.estimate` rather than left at $0: trailing `-word`s are dropped until a row matches (`gpt-6-astra-law`, which publishes no write rate, is priced as `gpt-6-astra`; `gpt-5.4-cyber`, which publishes a dash in every column, as `gpt-5.4`, which reads low), and an id with no row in its line at all takes the row of Codex's default model, `gpt-6.2-sol`. That last case is chiefly `codex-auto-review`, the hidden approval-review model Codex runs beside a session (its own model list describes it as "Automatic approval review model for Codex"), for which OpenAI publishes no price. Every guessed turn is recorded under the `family` source, so the card's price line says "a family guess" whenever one is inside the range on show; the exact lookup above is unchanged, and `unlistedIdsAreNamedRatherThanCollapsed` still pins it. The same guess prices OpenCode's zero-cost turns on an `openai` login (rule 3 below). Pinned by `anUnlistedModelIsPricedAtALabelledGuess`.
 
 **Cache writes.** The prompt-caching guide states them per family: "For GPT-5.6 and later, cache writes cost 1.25× the standard, uncached input-token rate", and "No additional cache-write charge" for "GPT-5.5 and GPT-5.5 Pro" and "Other earlier models". So the write bucket is billed on the four gpt-5.6 rows and at nothing on every other row, and each of those four published write rates is that rule's own arithmetic ($4.00 → $5.00, $2.00 → $2.50, $0.20 → $0.25, $12.50 → $15.625), which is the cross-check `cacheWritesAreBilledOnlyFromGPT56AndAt125xInput` pins.
 

@@ -66,6 +66,21 @@ enum OpenAIPricing {
         // same >272K tier at 2x input and 1.5x output. The page's 12-hour write ($5) is not modelled: a rollout's
         // `cache_write_input_tokens` does not say which retention it bought.
         "gpt-6.2-sol": OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000),
+        // The rest of the GPT-6 rows on the same page (read 2026-12-01), each with its 30-minute write at 1.25x input
+        // and the same >272K tier. The Law, Rosalind and Healthcare rows are promotional "at least through December
+        // 31, 2026". `gpt-6-astra-law`, `gpt-6-astra-healthcare` and `gpt-6.1-sol-healthcare` publish no write rate,
+        // so they are left to `estimate`, which prices them at the row they are configurations of.
+        "gpt-6.2-astra": OpenAIRates(input: 8, cachedInput: 0.4, output: 40, cacheWrite: 10, longContext: 272_000),
+        "gpt-6.2-astra-law": OpenAIRates(input: 8, cachedInput: 0.4, output: 40, cacheWrite: 10, longContext: 272_000),
+        "gpt-6.2-astra-healthcare": OpenAIRates(input: 8, cachedInput: 0.4, output: 40, cacheWrite: 10, longContext: 272_000),
+        "gpt-6.2-sol-healthcare": OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000),
+        "gpt-6.1-sol": OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000),
+        "gpt-6.1-terra": OpenAIRates(input: 1, cachedInput: 0.05, output: 5, cacheWrite: 1.25, longContext: 272_000),
+        "gpt-6-astra": OpenAIRates(input: 10, cachedInput: 1, output: 50, cacheWrite: 12.5, longContext: 272_000),
+        "gpt-6-sol": OpenAIRates(input: 2, cachedInput: 0.2, output: 10, cacheWrite: 2.5, longContext: 272_000),
+        "gpt-6-luna": OpenAIRates(input: 0.1, cachedInput: 0.01, output: 0.5, cacheWrite: 0.125, longContext: 272_000),
+        "gpt-6-cyber": OpenAIRates(input: 20, cachedInput: 2, output: 100, cacheWrite: 25, longContext: 272_000),
+        "gpt-6-rosalind": OpenAIRates(input: 10, cachedInput: 1, output: 50, cacheWrite: 12.5, longContext: 272_000),
         // Cache writes are billed for GPT-5.6 and later only, at 1.25x the uncached input rate (the prompt-caching
         // guide's rule, and each of these four write rates is that arithmetic). The same pages publish the
         // >272K long-context tier for sol, terra and luna; cyber's own model page states the rule while the
@@ -181,6 +196,26 @@ enum OpenAIPricing {
             if let builtIn = row.builtIn { return (builtIn, .builtIn(snapshotDate)) }
         }
         return nil
+    }
+
+    /// The row Codex's own default model carries, which `estimate` falls back to for an id it cannot place at all.
+    static let defaultModel = "gpt-6.2-sol"
+
+    /// The rate a turn is priced at when nothing may go unpriced: `resolve` first, and failing it a guess labelled
+    /// `.family`, so the card names it "a family guess" rather than counting the turn as free. The guess drops
+    /// trailing `-word`s until a row matches (`gpt-6-astra-law` → `gpt-6-astra`, `gpt-5.4-cyber` → `gpt-5.4`), and
+    /// an id with no row in its line at all, such as Codex's hidden `codex-auto-review` approval model, which OpenAI
+    /// publishes no price for, takes `defaultModel`'s row: the model the reviewer runs beside.
+    static func estimate(_ model: String, at date: Date = Date()) -> (rates: OpenAIRates, source: PriceSource)? {
+        if let exact = resolve(model, at: date) { return exact }
+        let name = normalize(model)
+        guard !name.isEmpty else { return nil }
+        var parts = name.split(separator: "-")
+        while parts.count > 1 {
+            parts.removeLast()
+            if let parent = resolve(parts.joined(separator: "-"), at: date) { return (parent.rates, .family) }
+        }
+        return resolve(defaultModel, at: date).map { ($0.rates, .family) }
     }
 
     static func rates(for model: String, at date: Date = Date()) -> OpenAIRates? {

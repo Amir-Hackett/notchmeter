@@ -95,6 +95,16 @@ import Testing
     @Test func theLongContextTierMatchesThePublishedRows() {
         let published: [(id: String, input: Double, cached: Double, write: Double, output: Double)] = [
             ("gpt-6.2-sol", 4, 0.2, 5, 15),
+            ("gpt-6.2-astra", 16, 0.8, 20, 60),
+            ("gpt-6.2-astra-law", 16, 0.8, 20, 60),
+            ("gpt-6.2-astra-healthcare", 16, 0.8, 20, 60),
+            ("gpt-6.2-sol-healthcare", 4, 0.2, 5, 15),
+            ("gpt-6.1-sol", 4, 0.2, 5, 15),
+            ("gpt-6.1-terra", 2, 0.1, 2.5, 7.5),
+            ("gpt-6-astra", 20, 2, 25, 75),
+            ("gpt-6-sol", 4, 0.4, 5, 15),
+            ("gpt-6-luna", 0.2, 0.02, 0.25, 0.75),
+            ("gpt-6-rosalind", 20, 2, 25, 75),
             ("gpt-5.6-sol", 8, 0.8, 10, 30),
             ("gpt-5.6-terra", 4, 0.4, 5, 18),
             ("gpt-5.6-luna", 0.4, 0.04, 0.5, 1.8),
@@ -115,7 +125,7 @@ import Testing
         // of its own, and no other row carries the tier at all, so none can pick up a surcharge nothing published
         // for it — gpt-5.5-cyber, whose page is gone and whose row leaves the long columns empty, least of all.
         let tiered = OpenAIPricing.table.filter { $0.value.longContextThreshold != nil }.keys.sorted()
-        let everyRowThatCarriesTheTier = (published.map(\.id) + ["gpt-5.6-cyber"]).sorted()
+        let everyRowThatCarriesTheTier = (published.map(\.id) + ["gpt-5.6-cyber", "gpt-6-cyber"]).sorted()
         #expect(tiered == everyRowThatCarriesTheTier)
         #expect(OpenAIPricing.rates(for: "gpt-5.5-cyber")?.longContextThreshold == nil)
     }
@@ -158,10 +168,10 @@ import Testing
         #expect(OpenAIPricing.rates(for: "gpt-5.4-mini-high") == nil)
         // Published with a dash in every column, so there is no rate to apply to it.
         #expect(OpenAIPricing.rates(for: "gpt-5.4-cyber") == nil)
-        // GPT-6.2 Sol has its own row; its siblings the table does not hold stay unpriced rather than borrowing it.
+        // GPT-6.2 Sol has its own row; a sibling the table does not hold has no exact row (`estimate` guesses it).
         #expect(OpenAIPricing.rates(for: "gpt-6.2-sol") == OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000))
-        #expect(OpenAIPricing.rates(for: "gpt-6.2-sol-healthcare") == nil)
-        // Codex's hidden approval reviewer has no published rate, so it is named rather than guessed at.
+        #expect(OpenAIPricing.rates(for: "gpt-6.2-sol-mini") == nil)
+        // Codex's hidden approval reviewer has no published rate of its own.
         #expect(OpenAIPricing.rates(for: "codex-auto-review") == nil)
         // Order cannot shadow: every id in the table resolves to its own row, whatever order the rows were written.
         for (id, rates) in OpenAIPricing.table { #expect(OpenAIPricing.rates(for: id) == rates, "\(id)") }
@@ -184,14 +194,23 @@ import Testing
         #expect(OpenAIPricing.digest(of: one) != OpenAIPricing.digest(of: underAnotherId))
     }
 
-    /// The id here is a real model inside a family the table holds, published with no price at all: the case that
-    /// matters, because an id outside every family would take the one path that returned nil even under the old
-    /// prefix lookup.
-    @Test func anUnpricedModelCostsNothingAndIsNamed() {
-        let jsonl = [turnContext(model: "gpt-5.4-cyber"), record("resp_a", input: 1_000_000, cached: 0, output: 100_000)].joined(separator: "\n")
-        let result = priced(jsonl)
-        #expect(result.cost == 0)
-        #expect(result.unpriced == ["gpt-5.4-cyber"])
+    /// No Codex turn is counted as free: an id with no published row is priced at a guess labelled `.family`, the
+    /// row it is a configuration of when there is one and Codex's default model's when there is none.
+    @Test func anUnlistedModelIsPricedAtALabelledGuess() {
+        // gpt-5.4-cyber publishes a dash in every column; it takes gpt-5.4's row: 200K x $2.50 + 100K x $15.
+        let cyber = [turnContext(model: "gpt-5.4-cyber"), record("resp_a", input: 200_000, cached: 0, output: 100_000)].joined(separator: "\n")
+        #expect(abs(priced(cyber).cost - 2) < 1e-9)
+        #expect(priced(cyber).unpriced.isEmpty)
+        #expect(OpenAIPricing.estimate("gpt-5.4-cyber")?.source == .family)
+        // gpt-6-astra-law publishes no write rate and is a configuration of gpt-6-astra.
+        #expect(OpenAIPricing.estimate("gpt-6-astra-law")?.rates == OpenAIPricing.table["gpt-6-astra"])
+        // Codex's approval reviewer has no line of its own and takes the default model's row: 200K x $2.
+        let review = [turnContext(model: "codex-auto-review"), record("resp_b", input: 200_000, cached: 0, output: 0)].joined(separator: "\n")
+        #expect(abs(priced(review).cost - 0.4) < 1e-9)
+        #expect(priced(review).unpriced.isEmpty)
+        #expect(OpenAIPricing.estimate("codex-auto-review")?.source == .family)
+        // An exact row is never a guess.
+        #expect(OpenAIPricing.estimate("gpt-6.2-sol")?.source == .builtIn(OpenAIPricing.snapshotDate))
     }
 
     /// A rollout an older Codex wrote carries `token_count` events instead; `last_token_usage` is the turn that

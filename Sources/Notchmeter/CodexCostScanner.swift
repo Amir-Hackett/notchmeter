@@ -160,7 +160,8 @@ actor CodexCostScanner {
                           entries: entries, unpriced: unpriced, unmodelled: unmodelled)
     }
 
-    /// Tokens at OpenAI list price as of the turn. A model with no published rate contributes nothing and is named on the card.
+    /// Tokens at OpenAI list price as of the turn, or at `OpenAIPricing.estimate`'s labelled guess for an id with no
+    /// published row. Only a turn with no model id at all contributes nothing and is named on the card.
     static func price(_ entry: CodexUsage, unpriced: inout Set<String>) -> Double {
         var sources: Set<PriceSource> = []
         return price(entry, unpriced: &unpriced, sources: &sources)
@@ -168,7 +169,7 @@ actor CodexCostScanner {
 
     /// The same, recording where the list price came from in `sources`; an unpriced turn names none.
     static func price(_ entry: CodexUsage, unpriced: inout Set<String>, sources: inout Set<PriceSource>) -> Double {
-        if let model = entry.model, let priced = OpenAIPricing.resolve(model, at: entry.timestamp) {
+        if let model = entry.model, let priced = OpenAIPricing.estimate(model, at: entry.timestamp) {
             sources.insert(priced.source)
             return priced.rates.cost(entry.tokens)
         }
