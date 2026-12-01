@@ -61,6 +61,11 @@ enum OpenAIPricing {
     /// `gpt-5.4-cyber` is deliberately absent: its row prints a dash in every column, so there is no rate to
     /// apply and it is named unpriced instead.
     static let table: [String: OpenAIRates] = [
+        // GPT-6.2 Sol (launched 2026-11-17, added 2026-12-01): its own model page and the pricing table publish
+        // $2/$0.10/$10 with a $2.50 cache write for 30 minutes of retention, which is the 1.25x rule again, and the
+        // same >272K tier at 2x input and 1.5x output. The page's 12-hour write ($5) is not modelled: a rollout's
+        // `cache_write_input_tokens` does not say which retention it bought.
+        "gpt-6.2-sol": OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000),
         // Cache writes are billed for GPT-5.6 and later only, at 1.25x the uncached input rate (the prompt-caching
         // guide's rule, and each of these four write rates is that arithmetic). The same pages publish the
         // >272K long-context tier for sol, terra and luna; cyber's own model page states the rule while the

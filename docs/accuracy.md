@@ -413,6 +413,7 @@ A `TokenUsage` carries `input_tokens`, `cached_input_tokens`, `cache_write_input
 
 | Model | Input | Cached input | Cache write | Output | >272K tier |
 |---|---|---|---|---|---|
+| gpt-6.2-sol (added 2026-12-01, two weeks after its 2026-11-17 launch; 30-minute write, the 12-hour write is not modelled) | $2.00 | $0.10 | $2.50 | $10.00 | yes |
 | gpt-5.6-sol | $4.00 | $0.40 | $5.00 | $20.00 | yes |
 | gpt-5.6-terra | $2.00 | $0.20 | $2.50 | $12.00 | yes |
 | gpt-5.6-luna | $0.20 | $0.02 | $0.25 | $1.20 | yes |

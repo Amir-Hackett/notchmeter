@@ -81,7 +81,7 @@ import Testing
     /// write at all. A new row that breaks either half is a rate this build would apply without a source.
     @Test func cacheWritesAreBilledOnlyFromGPT56AndAt125xInput() {
         for (id, rates) in OpenAIPricing.table {
-            if id.hasPrefix("gpt-5.6") {
+            if id.hasPrefix("gpt-5.6") || id.hasPrefix("gpt-6") {
                 let oneAndAQuarterInput = rates.input * 1.25
                 #expect(abs(rates.cacheWrite - oneAndAQuarterInput) < 1e-9, "\(id)")
             } else {
@@ -94,6 +94,7 @@ import Testing
     /// rows; the multipliers the code applies have to reproduce each of them exactly.
     @Test func theLongContextTierMatchesThePublishedRows() {
         let published: [(id: String, input: Double, cached: Double, write: Double, output: Double)] = [
+            ("gpt-6.2-sol", 4, 0.2, 5, 15),
             ("gpt-5.6-sol", 8, 0.8, 10, 30),
             ("gpt-5.6-terra", 4, 0.4, 5, 18),
             ("gpt-5.6-luna", 0.4, 0.04, 0.5, 1.8),
@@ -157,6 +158,11 @@ import Testing
         #expect(OpenAIPricing.rates(for: "gpt-5.4-mini-high") == nil)
         // Published with a dash in every column, so there is no rate to apply to it.
         #expect(OpenAIPricing.rates(for: "gpt-5.4-cyber") == nil)
+        // GPT-6.2 Sol has its own row; its siblings the table does not hold stay unpriced rather than borrowing it.
+        #expect(OpenAIPricing.rates(for: "gpt-6.2-sol") == OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000))
+        #expect(OpenAIPricing.rates(for: "gpt-6.2-sol-healthcare") == nil)
+        // Codex's hidden approval reviewer has no published rate, so it is named rather than guessed at.
+        #expect(OpenAIPricing.rates(for: "codex-auto-review") == nil)
         // Order cannot shadow: every id in the table resolves to its own row, whatever order the rows were written.
         for (id, rates) in OpenAIPricing.table { #expect(OpenAIPricing.rates(for: id) == rates, "\(id)") }
     }

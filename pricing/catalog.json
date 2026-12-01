@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "published": "2026-11-18",
+  "published": "2026-12-01",
   "unit": "USD per million tokens",
   "sources": {
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -181,6 +181,15 @@
     }
   ],
   "openai": [
+    {
+      "id": "gpt-6.2-sol",
+      "effective": "2026-11-17",
+      "input": 2,
+      "cachedInput": 0.1,
+      "output": 10,
+      "cacheWrite": 2.5,
+      "longContext": 272000
+    },
     {
       "id": "gpt-5.6-sol",
       "effective": "2026-09-02",
