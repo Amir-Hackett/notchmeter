@@ -2,6 +2,13 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.34](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.34) — 2026-12-01
+
+### Cost
+
+- **Codex turns on GPT-6 models are priced.** The OpenAI price table stopped at GPT-5.6, so a Codex turn on any GPT-6 model counted as $0, and the Cost card read "Codex $0.00" with the model named as unpriced. All twelve GPT-6 rows on OpenAI's pricing page are now in: 6.2 Sol and Astra with their Law and Healthcare versions, 6.1 Sol and Terra, and 6 Astra, Sol, Luna, Cyber and Rosalind, each with its cache-write rate and the higher rate above 272K input tokens. Cache writes are priced at the 30-minute rate. The 12-hour write costs twice that and a Codex session does not record which one it bought, so a session that used 12-hour writes reads low.
+- **An OpenAI model with no published price is estimated, and the card says so.** A Codex turn on a model OpenAI lists no price for used to count as $0. It is now priced at the listed model it is a version of (`gpt-5.4-cyber` at `gpt-5.4`'s rate, which probably reads low), or at GPT-6.2 Sol's rate when there is none. That last case is mostly `codex-auto-review`, the reviewer Codex runs in the background. The card's price line says "a family guess" whenever such a turn is in the range on show. OpenCode turns on an OpenAI login are estimated the same way. Codex run against another provider, a local model for example, is not estimated: an unlisted model there still counts as $0 and is named as unpriced.
+
 ## [0.9.33](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.33) — 2026-11-27
 
 ### Rings
