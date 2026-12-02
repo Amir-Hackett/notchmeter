@@ -808,10 +808,13 @@ struct CostHistory: Sendable {
         /// True when `fresh`, the same day recomputed from what is on disk now, replaces this line on file although
         /// it costs less. A smaller total is otherwise a deleted transcript and never lowers the history. This is
         /// the one case that is not: this line was priced in part at a family guess, and `fresh` counts every
-        /// token this line did, bucket by bucket, so nothing was deleted and the lower figure is the same turns at
-        /// a price that has since been published. `fresh` is then taken whole, its sources with it.
+        /// token this line did, bucket by bucket and model by model, so nothing was deleted and the lower figure
+        /// is the same turns at a price that has since been published. `fresh` is then taken whole, its sources
+        /// with it. The models are checked as well as the buckets because a day can lose a transcript and then
+        /// gain more tokens than it lost on a cheaper model, which the buckets alone would read as a re-price.
         func isRepriced(by fresh: Record) -> Bool {
             priceSources.contains(.family) && fresh.cost < cost - 0.0005 && fresh.tokens.covers(tokens)
+                && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
         }
 
         mutating func add(_ other: Record) {
