@@ -360,6 +360,27 @@ import Testing
         #expect(abs((history.load(calendar: utc)[today]?.cost ?? 0) - atThePublishedPrice) < 1e-9)
     }
 
+    /// The rule under the test above, on its own: a lower recomputed day replaces the line on file only when that
+    /// line was guessed and the recomputed day still counts all of its tokens, in every bucket and for every model.
+    @Test func aLowerDayReplacesTheLineOnFileOnlyWhenItWasGuessedAndNothingIsMissing() {
+        func day(_ cost: Double, input: Int, models: [String: Int], sources: Set<PriceSource>) -> CostHistory.Record {
+            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: [:], byProject: [:], byModelTokens: models, priceSources: sources)
+        }
+        let built = PriceSource.builtIn(OpenAIPricing.snapshotDate)
+        let guessed = day(0.4, input: 200_000, models: ["codex-auto-review": 200_000], sources: [.family])
+        // The same turns at a published price.
+        #expect(guessed.isRepriced(by: day(0.1, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
+        // Fewer tokens: a rollout was deleted.
+        #expect(!guessed.isRepriced(by: day(0.1, input: 150_000, models: ["codex-auto-review": 150_000], sources: [built])))
+        // As many tokens, on another model: the guessed rollout was deleted and a cheaper one written since.
+        #expect(!guessed.isRepriced(by: day(0.03, input: 300_000, models: ["gpt-6-luna": 300_000], sources: [built])))
+        // A line that was never guessed keeps its larger figure whatever is recomputed.
+        let exact = day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])
+        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])))
+        // A higher figure is not this rule's business; the ordinary larger-wins rule takes it.
+        #expect(!guessed.isRepriced(by: day(0.5, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
+    }
+
     /// A session resumed for weeks keeps one rollout whose file is recent while most of its turns are older than
     /// the window. Those turns are outside every range, and their hours are outside the average active hour too,
     /// so a month-old burst cannot flatten the multiple a hot hour is measured against.
