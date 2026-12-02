@@ -25,7 +25,8 @@ actor OpenCodeCostScanner {
         let stored = history?.load(calendar: calendar) ?? [:]
         // A day whose sessions OpenCode has since deleted keeps the larger total the history remembers for it.
         var merged = stored
-        for (day, record) in digest.days where (stored[day]?.cost ?? 0) <= record.cost + 1e-9 {
+        // A day that was guessed and whose turns are all still here takes the lower figure a published price gives it.
+        for (day, record) in digest.days where (stored[day]?.cost ?? 0) <= record.cost + 1e-9 || stored[day]?.isRepriced(by: record) == true {
             merged[day] = record
         }
         history?.record(digest.days, existing: stored, calendar: calendar)

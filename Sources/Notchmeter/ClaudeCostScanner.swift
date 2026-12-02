@@ -683,7 +683,7 @@ actor ClaudeCostScanner {
         // sources that priced the lines still here join the ones recorded for it: both priced the day.
         var days = history
         for (day, record) in live {
-            if (history[day]?.cost ?? 0) <= record.cost + 1e-9 {
+            if (history[day]?.cost ?? 0) <= record.cost + 1e-9 || history[day]?.isRepriced(by: record) == true {
                 days[day] = record
             } else {
                 days[day]?.priceSources.formUnion(record.priceSources)
@@ -803,6 +803,15 @@ struct CostHistory: Sendable {
 
         var topModel: String? {
             byModel.filter { $0.value > 0 }.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key
+        }
+
+        /// True when `fresh`, the same day recomputed from what is on disk now, replaces this line on file although
+        /// it costs less. A smaller total is otherwise a deleted transcript and never lowers the history. This is
+        /// the one case that is not: this line was priced in part at a family guess, and `fresh` counts every
+        /// token this line did, bucket by bucket, so nothing was deleted and the lower figure is the same turns at
+        /// a price that has since been published. `fresh` is then taken whole, its sources with it.
+        func isRepriced(by fresh: Record) -> Bool {
+            priceSources.contains(.family) && fresh.cost < cost - 0.0005 && fresh.tokens.covers(tokens)
         }
 
         mutating func add(_ other: Record) {
@@ -995,7 +1004,7 @@ struct CostHistory: Sendable {
     }
 
     /// Appends the days whose totals moved (a smaller total than remembered is a deleted transcript and is not
-    /// written), and the days whose lines were priced under a source the line on file does not name yet: a
+    /// written, unless it is a guessed day re-priced: `Record.isRepriced`), and the days whose lines were priced under a source the line on file does not name yet: a
     /// catalog update re-prices what is still on disk, and the day then names both the source recorded for the
     /// lines since deleted and the one that priced the rest. A source already on file is not a change, so a day
     /// whose transcripts are half gone is not rewritten on every scan.
@@ -1005,11 +1014,12 @@ struct CostHistory: Sendable {
         var appended = Data()
         var merged = existing
         for (day, record) in days where record.cost > 0 {
-            if let known = existing[day], known.cost >= record.cost - 0.0005,
+            let repriced = existing[day]?.isRepriced(by: record) ?? false
+            if !repriced, let known = existing[day], known.cost >= record.cost - 0.0005,
                record.sessionTokensPerPercent == nil || known.sessionTokensPerPercent == record.sessionTokensPerPercent,
                record.priceSources.isSubset(of: known.priceSources) { continue }
             var record = record
-            if let known = existing[day], known.cost > record.cost {
+            if !repriced, let known = existing[day], known.cost > record.cost {
                 // The larger figure is the line on file, priced when every transcript was still there; the lines
                 // still here were priced now, so both sets of sources priced the day.
                 let priced = record.priceSources

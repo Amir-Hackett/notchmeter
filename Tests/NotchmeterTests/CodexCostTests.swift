@@ -315,6 +315,40 @@ import Testing
         #expect(kept?.priceSources == [.builtIn(OpenAIPricing.snapshotDate)])
     }
 
+    /// The history keeps the larger figure for a day, because a smaller one is normally a deleted rollout. A day
+    /// priced at a guess is the exception: once a price is published for the model and every turn is still on
+    /// disk, the day takes the published figure, here and on file. A rollout deleted after that lowers nothing.
+    @Test func aGuessedDayTakesThePublishedPriceOnceThereIsOneAndADeletedRolloutStillLowersNothing() async throws {
+        defer { PricingCatalog.apply(nil) }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("notchmeter-codex-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        // 200K input on the approval reviewer, guessed at gpt-6.2-sol's $2: $0.40. Beside it, $0.014 at a listed row.
+        let guessed = try write([turnContext(model: "codex-auto-review"), record("resp_a", input: 200_000, cached: 0, output: 0)].joined(separator: "\n"), into: home)
+        let listed = guessed.deletingLastPathComponent().appendingPathComponent("rollout-2026-09-01T14-10-00-s2.jsonl")
+        try Data([turnContext(model: "gpt-5.3-codex"), record("resp_b", input: 4000, cached: 0, output: 500)].joined(separator: "\n").utf8).write(to: listed)
+        let history = CostHistory(url: home.appendingPathComponent("daily.jsonl"), tool: .codex)
+        let today = utc.startOfDay(for: now)
+        func scan() async throws -> Double {
+            let scanner = CodexCostScanner(root: home, history: history)
+            return try #require(await scanner.scan(now: now, weekStart: today, calendar: utc)).totals(.today).cost
+        }
+        let atTheGuess = 0.414
+        #expect(abs(try await scan() - atTheGuess) < 1e-9)
+        #expect(history.load(calendar: utc)[today]?.priceSources.contains(.family) == true)
+        // OpenAI publishes the reviewer at $0.50, in force before the turn: the same 200K is $0.10.
+        let published = try PricingCatalogValidation.catalog(openai: [PricingCatalogValidation.openai("codex-auto-review", effective: "2026-08-01", input: 0.5, output: 2)])
+        #expect(PricingCatalog.apply(try PricingCatalog.parse(published)))
+        let atThePublishedPrice = 0.114
+        #expect(abs(try await scan() - atThePublishedPrice) < 1e-9)
+        let kept = try #require(history.load(calendar: utc)[today])
+        #expect(abs(kept.cost - atThePublishedPrice) < 1e-9)
+        #expect(!kept.priceSources.contains(.family))
+        // The listed rollout is deleted: fewer tokens than the day on file, so the day keeps its figure.
+        try FileManager.default.removeItem(at: listed)
+        #expect(abs(try await scan() - atThePublishedPrice) < 1e-9)
+        #expect(abs((history.load(calendar: utc)[today]?.cost ?? 0) - atThePublishedPrice) < 1e-9)
+    }
+
     /// A session resumed for weeks keeps one rollout whose file is recent while most of its turns are older than
     /// the window. Those turns are outside every range, and their hours are outside the average active hour too,
     /// so a month-old burst cannot flatten the multiple a hot hour is measured against.
