@@ -13,8 +13,8 @@
 # `brew install --cask --no-quarantine notchmeter` (docs/release.md, "Testing an unsigned build"). The published
 # release is notarised and needs neither.
 cask "notchmeter" do
-  version "0.9.33"
-  sha256 "aedc7aa61fedf97723d64a40b4135588ff6350ee2a4a440136b9343d205a02bb"
+  version "0.9.34"
+  sha256 "d3c7d2ae97e79d80352d04feeb8ec8f0149702f9993d5baebc7a51011795c63d"
 
   url "https://github.com/Amir-Hackett/notchmeter/releases/download/v#{version}/Notchmeter.dmg"
   name "Notchmeter"
