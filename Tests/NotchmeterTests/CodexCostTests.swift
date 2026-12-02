@@ -230,6 +230,17 @@ import Testing
         let openAI = priced([meta("openai"), turnContext(model: "codex-auto-review"), turn].joined(separator: "\n"))
         #expect(abs(openAI.cost - 0.4) < 1e-9)
         #expect(openAI.unpriced.isEmpty)
+        // An older build's rollout has only `token_count` events; they carry the rollout's provider too.
+        let event = tokenCount(input: 200_000, cached: 0, output: 0, at: "2026-09-01T14:29:00.000Z")
+        let localEvents = priced([meta("ollama"), turnContext(model: "qwen3-coder"), event].joined(separator: "\n"))
+        #expect(localEvents.cost == 0)
+        #expect(localEvents.unpriced == ["qwen3-coder"])
+        #expect(localEvents.entries.first?.provider == "ollama")
+        // A rollout that names no provider is read as OpenAI's, and its unlisted id is guessed.
+        let unnamed = priced([turnContext(model: "codex-auto-review"), turn].joined(separator: "\n"))
+        #expect(unnamed.entries.first?.provider == nil)
+        #expect(abs(unnamed.cost - 0.4) < 1e-9)
+        #expect(unnamed.unpriced.isEmpty)
     }
 
     /// A rollout an older Codex wrote carries `token_count` events instead; `last_token_usage` is the turn that
