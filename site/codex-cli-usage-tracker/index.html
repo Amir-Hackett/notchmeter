@@ -72,7 +72,7 @@
    "name": "Is the Codex cost my bill?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "No. It is the API-equivalent value of the work at OpenAI's list price, computed from this Mac's rollouts. A ChatGPT Plus, Pro or Business plan includes Codex, so on those plans it is a measure of pace and of what the plan is worth; on an API key it is an estimate at the standard tier. What is not priced is named on the card rather than counted as $0; the rules are in docs/accuracy.md."
+    "text": "No. It is the API-equivalent value of the work at OpenAI's list price, computed from this Mac's rollouts. A ChatGPT Plus, Pro or Business plan includes Codex, so on those plans it is a measure of pace and of what the plan is worth; on an API key it is an estimate at the standard tier. A model OpenAI lists no price for is priced at a guess the card labels as one, and a turn that cannot be priced at all adds nothing to the total and is named on the card as unpriced, so its $0 is never shown as if the work were free; the rules are in docs/accuracy.md."
    }
   },
   {
@@ -173,7 +173,7 @@
           <tr><th scope="row">Session, Weekly, Monthly</th><td><code>GET https://chatgpt.com/backend-api/wham/usage</code>, the backend Codex itself asks, on a five-minute cadence</td><td>Undocumented. The request carries Codex's token as <code>Authorization: Bearer</code>, <code>User-Agent: Notchmeter/&lt;version&gt;</code>, and <code>ChatGPT-Account-Id</code> when <code>auth.json</code> holds one.</td></tr>
           <tr><th scope="row">The same, offline</th><td>The newest <code>rate_limits</code> line in <code>~/.codex/sessions/**/*.jsonl</code></td><td>Tagged <em>snapshot</em>; a weekly-only or monthly plan fills the primary slot by its declared length, as the backend read does.</td></tr>
           <tr><th scope="row">Reset credits</th><td><code>GET …/wham/rate-limit-reset-credits</code>, opt-in</td><td>Shown and never claimed.</td></tr>
-          <tr><th scope="row">Cost</th><td>This Mac's rollouts under <code>$CODEX_HOME/sessions</code>: one <code>token_usage_record</code> per response, fresh input as <code>input_tokens</code> less <code>cached_input_tokens</code>, reasoning already inside <code>output_tokens</code>, priced at OpenAI's standard-tier rates read 2026-09-02</td><td>Cache writes are billed only on the GPT-5.6 rows, the long-context tier above 272K input tokens where a model publishes one, and a model with no published rate is named under “Unpriced” rather than valued at $0. A replayed <code>response_id</code> is counted once.</td></tr>
+          <tr><th scope="row">Cost</th><td>This Mac's rollouts under <code>$CODEX_HOME/sessions</code>: one <code>token_usage_record</code> per response, fresh input as <code>input_tokens</code> less <code>cached_input_tokens</code>, reasoning already inside <code>output_tokens</code>, priced at OpenAI's standard-tier rates, read 2026-12-01 for the GPT-6 models and 2026-09-02 for the earlier ones</td><td>Cache writes are billed only on the GPT-5.6 and GPT-6 rows, and the long-context tier above 272K input tokens applies where a model publishes one. A model OpenAI lists no price for is priced at the listed model it is a version of, or at GPT-6.2 Sol's rate when there is none, and the card says “a family guess”. On another provider (a local model) an unlisted model is named under “Unpriced” instead. A replayed <code>response_id</code> is counted once.</td></tr>
           <tr><th scope="row">Sessions, waits</th><td>The optional hook: Codex's <code>PermissionRequest</code> is a documented wait; <code>Stop</code> has no failure kind. Without it, the Codex sessions running in a terminal, each marked as found without the hook</td><td>A limit hit waits for the next poll of the meter, because no Codex event fires for one; nothing is claimed that a documented signal does not prove.</td></tr>
         </tbody>
       </table>
@@ -224,7 +224,7 @@
       </details>
       <details>
         <summary>Is the Codex cost my bill?</summary>
-        <p class="a">No. It is the API-equivalent value of the work at OpenAI's list price, computed from this Mac's rollouts. A ChatGPT Plus, Pro or Business plan includes Codex, so on those plans it is a measure of pace and of what the plan is worth; on an API key it is an estimate at the standard tier. What is not priced is named on the card rather than counted as $0; the rules are in <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/accuracy.md#codex-sessions">docs/accuracy.md</a>.</p>
+        <p class="a">No. It is the API-equivalent value of the work at OpenAI's list price, computed from this Mac's rollouts. A ChatGPT Plus, Pro or Business plan includes Codex, so on those plans it is a measure of pace and of what the plan is worth; on an API key it is an estimate at the standard tier. A model OpenAI lists no price for is priced at a guess the card labels as one, and a turn that cannot be priced at all adds nothing to the total and is named on the card as unpriced, so its $0 is never shown as if the work were free; the rules are in <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/accuracy.md#codex-sessions">docs/accuracy.md</a>.</p>
       </details>
       <details>
         <summary>What are reset credits, and does Notchmeter use them?</summary>
