@@ -120,9 +120,10 @@ actor CodexCostScanner {
         let stored = history?.load(calendar: calendar) ?? [:]
         // A day whose rollouts Codex has since removed keeps the larger total the history remembers for it, and
         // the sources that priced the turns still here join the ones recorded for it (ClaudeCostScanner does the same).
+        // A day that was guessed and whose turns are all still here takes the lower figure a published price gives it.
         var merged = stored
         for (day, record) in days {
-            if (stored[day]?.cost ?? 0) <= record.cost + 1e-9 {
+            if (stored[day]?.cost ?? 0) <= record.cost + 1e-9 || stored[day]?.isRepriced(by: record) == true {
                 merged[day] = record
             } else {
                 merged[day]?.priceSources.formUnion(record.priceSources)

@@ -16,6 +16,12 @@ struct TokenBreakdown: Codable, Equatable, Sendable {
         total > 0 ? Double(cacheRead) / Double(total) : nil
     }
 
+    /// True when every bucket here holds at least what `other`'s does: these counts include all of those.
+    func covers(_ other: TokenBreakdown) -> Bool {
+        input >= other.input && cacheWrite5m >= other.cacheWrite5m && cacheWrite1h >= other.cacheWrite1h
+            && cacheRead >= other.cacheRead && output >= other.output
+    }
+
     static func + (lhs: TokenBreakdown, rhs: TokenBreakdown) -> TokenBreakdown {
         TokenBreakdown(input: lhs.input + rhs.input, cacheWrite5m: lhs.cacheWrite5m + rhs.cacheWrite5m,
                        cacheWrite1h: lhs.cacheWrite1h + rhs.cacheWrite1h, cacheRead: lhs.cacheRead + rhs.cacheRead, output: lhs.output + rhs.output)
