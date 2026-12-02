@@ -195,7 +195,7 @@ enum OpenCodePricing {
                 return Priced(cost: priced.rates.cost(usage.tokens), basis: .anthropicList, source: priced.source)
             }
         case "openai":
-            if let model = usage.modelID, let priced = OpenAIPricing.resolve(model, at: usage.timestamp) {
+            if let model = usage.modelID, let priced = OpenAIPricing.estimate(model, at: usage.timestamp) {
                 return Priced(cost: priced.rates.cost(usage.tokens), basis: .openAIList, source: priced.source)
             }
         default:

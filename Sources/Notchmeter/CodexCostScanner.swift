@@ -8,10 +8,20 @@ struct CodexUsage: Equatable, Sendable {
     let tokens: TokenBreakdown
     /// The rollout's `response_id`; one turn is recorded once per response, and a resumed session replays it.
     let dedupeKey: String?
+    /// The rollout's `session_meta.model_provider` (codex-rs `SessionMeta`): `openai` on a ChatGPT or API-key login,
+    /// and the id from `config.toml` for anything else (`ollama`, `lmstudio`, an Azure deployment). nil on a rollout
+    /// that names none, which is read as OpenAI's.
+    let provider: String?
 
-    init(timestamp: Date, model: String?, project: String? = nil, tokens: TokenBreakdown, dedupeKey: String? = nil) {
+    /// True unless the rollout names a provider other than OpenAI. Only OpenAI's own turns may take a guessed rate:
+    /// a local model's turn is not a turn OpenAI bills, and its id is on no OpenAI price list to guess from.
+    var isOpenAI: Bool { provider.map { $0.lowercased() == "openai" } ?? true }
+
+    init(timestamp: Date, model: String?, project: String? = nil, tokens: TokenBreakdown, dedupeKey: String? = nil,
+         provider: String? = nil) {
         self.timestamp = timestamp
         self.model = model
+        self.provider = provider
         self.project = project
         self.tokens = tokens
         self.dedupeKey = dedupeKey
@@ -110,9 +120,10 @@ actor CodexCostScanner {
         let stored = history?.load(calendar: calendar) ?? [:]
         // A day whose rollouts Codex has since removed keeps the larger total the history remembers for it, and
         // the sources that priced the turns still here join the ones recorded for it (ClaudeCostScanner does the same).
+        // A day that was guessed and whose turns are all still here takes the lower figure a published price gives it.
         var merged = stored
         for (day, record) in days {
-            if (stored[day]?.cost ?? 0) <= record.cost + 1e-9 {
+            if (stored[day]?.cost ?? 0) <= record.cost + 1e-9 || stored[day]?.isRepriced(by: record) == true {
                 merged[day] = record
             } else {
                 merged[day]?.priceSources.formUnion(record.priceSources)
@@ -160,7 +171,9 @@ actor CodexCostScanner {
                           entries: entries, unpriced: unpriced, unmodelled: unmodelled)
     }
 
-    /// Tokens at OpenAI list price as of the turn. A model with no published rate contributes nothing and is named on the card.
+    /// Tokens at OpenAI list price as of the turn, or at `OpenAIPricing.estimate`'s labelled guess for an id with no
+    /// published row. A turn with no model id at all contributes nothing, and so does an unlisted id on a rollout
+    /// whose provider is not OpenAI (a local model, say), which is named on the card as it always was.
     static func price(_ entry: CodexUsage, unpriced: inout Set<String>) -> Double {
         var sources: Set<PriceSource> = []
         return price(entry, unpriced: &unpriced, sources: &sources)
@@ -168,7 +181,8 @@ actor CodexCostScanner {
 
     /// The same, recording where the list price came from in `sources`; an unpriced turn names none.
     static func price(_ entry: CodexUsage, unpriced: inout Set<String>, sources: inout Set<PriceSource>) -> Double {
-        if let model = entry.model, let priced = OpenAIPricing.resolve(model, at: entry.timestamp) {
+        let lookup = entry.isOpenAI ? OpenAIPricing.estimate : OpenAIPricing.resolve
+        if let model = entry.model, let priced = lookup(model, entry.timestamp) {
             sources.insert(priced.source)
             return priced.rates.cost(entry.tokens)
         }
@@ -202,6 +216,7 @@ actor CodexCostScanner {
         var events: [CodexUsage] = []
         var model: String?
         var project: String?
+        var provider: String?
         var start = data.startIndex
         while start < data.endIndex {
             let end = data[start...].firstIndex(of: 0x0A) ?? data.endIndex
@@ -216,15 +231,16 @@ actor CodexCostScanner {
             case "turn_context", "session_meta":
                 if let name = payload?["model"] as? String, !name.isEmpty { model = name }
                 if let cwd = payload?["cwd"] as? String, let name = projects.name(ofPath: cwd) { project = name }
+                if let name = payload?["model_provider"] as? String, !name.isEmpty { provider = name }
             case "token_usage_record":
                 guard let stamp = timestamp(object), let tokens = tokens(payload?["usage"]) else { continue }
                 records.append(CodexUsage(timestamp: stamp, model: model, project: project, tokens: tokens,
-                                          dedupeKey: payload?["response_id"] as? String))
+                                          dedupeKey: payload?["response_id"] as? String, provider: provider))
             case "event_msg":
                 guard (payload?["type"] as? String) == "token_count", let stamp = timestamp(object),
                       let info = payload?["info"] as? [String: Any], let tokens = tokens(info["last_token_usage"])
                 else { continue }
-                events.append(CodexUsage(timestamp: stamp, model: model, project: project, tokens: tokens))
+                events.append(CodexUsage(timestamp: stamp, model: model, project: project, tokens: tokens, provider: provider))
             default:
                 continue
             }

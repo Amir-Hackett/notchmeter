@@ -380,15 +380,15 @@ import Testing
         #expect(updated.rates.output == 24)
         #expect(updated.source == .catalog("2026-09-15"))
         #expect(OpenAIPricing.cost(of: TokenBreakdown(input: 1_000_000), model: "openai/GPT-6", at: sept20) == 3)
-        // A Codex turn records the source it was priced under, as a transcript line does; an unpriced one names
-        // none. A hundred thousand tokens, under gpt-5.5's long-context threshold.
+        // A Codex turn records the source it was priced under, as a transcript line does. A hundred thousand tokens, under gpt-5.5's long-context threshold.
         var unpriced: Set<String> = []
         var sources: Set<PriceSource> = []
         #expect(abs(CodexCostScanner.price(CodexUsage(timestamp: sept20, model: "gpt-6", tokens: TokenBreakdown(input: 100_000)), unpriced: &unpriced, sources: &sources) - 0.3) < 1e-9)
         #expect(abs(CodexCostScanner.price(CodexUsage(timestamp: sept1, model: "gpt-5.5", tokens: TokenBreakdown(input: 100_000)), unpriced: &unpriced, sources: &sources) - 0.5) < 1e-9)
-        #expect(CodexCostScanner.price(CodexUsage(timestamp: sept20, model: "gpt-6-mini", tokens: TokenBreakdown(input: 1)), unpriced: &unpriced, sources: &sources) == 0)
-        #expect(sources == [.catalog("2026-09-10"), .builtIn(OpenAIPricing.snapshotDate)])
-        #expect(unpriced == ["gpt-6-mini"])
+        // A Codex turn on an id the catalog does not name is not free: it is guessed at gpt-6's row and says so.
+        #expect(abs(CodexCostScanner.price(CodexUsage(timestamp: sept20, model: "gpt-6-mini", tokens: TokenBreakdown(input: 1_000_000)), unpriced: &unpriced, sources: &sources) - 3) < 1e-9)
+        #expect(sources == [.catalog("2026-09-10"), .builtIn(OpenAIPricing.snapshotDate), .family])
+        #expect(unpriced.isEmpty)
         // Repeating the build's row is the build's number, and from the build's tables alone it changes nothing.
         PricingCatalog.apply(nil)
         #expect(try apply(openai: [PricingCatalogValidation.openai("gpt-5", effective: "2026-09-15", input: 1.25, output: 10, extra: ["cachedInput": 0.125])]) == false)

@@ -81,7 +81,7 @@ import Testing
     /// write at all. A new row that breaks either half is a rate this build would apply without a source.
     @Test func cacheWritesAreBilledOnlyFromGPT56AndAt125xInput() {
         for (id, rates) in OpenAIPricing.table {
-            if id.hasPrefix("gpt-5.6") {
+            if id.hasPrefix("gpt-5.6") || id.hasPrefix("gpt-6") {
                 let oneAndAQuarterInput = rates.input * 1.25
                 #expect(abs(rates.cacheWrite - oneAndAQuarterInput) < 1e-9, "\(id)")
             } else {
@@ -94,6 +94,17 @@ import Testing
     /// rows; the multipliers the code applies have to reproduce each of them exactly.
     @Test func theLongContextTierMatchesThePublishedRows() {
         let published: [(id: String, input: Double, cached: Double, write: Double, output: Double)] = [
+            ("gpt-6.2-sol", 4, 0.2, 5, 15),
+            ("gpt-6.2-astra", 16, 0.8, 20, 60),
+            ("gpt-6.2-astra-law", 16, 0.8, 20, 60),
+            ("gpt-6.2-astra-healthcare", 16, 0.8, 20, 60),
+            ("gpt-6.2-sol-healthcare", 4, 0.2, 5, 15),
+            ("gpt-6.1-sol", 4, 0.2, 5, 15),
+            ("gpt-6.1-terra", 2, 0.1, 2.5, 7.5),
+            ("gpt-6-astra", 20, 2, 25, 75),
+            ("gpt-6-sol", 4, 0.4, 5, 15),
+            ("gpt-6-luna", 0.2, 0.02, 0.25, 0.75),
+            ("gpt-6-rosalind", 20, 2, 25, 75),
             ("gpt-5.6-sol", 8, 0.8, 10, 30),
             ("gpt-5.6-terra", 4, 0.4, 5, 18),
             ("gpt-5.6-luna", 0.4, 0.04, 0.5, 1.8),
@@ -114,7 +125,7 @@ import Testing
         // of its own, and no other row carries the tier at all, so none can pick up a surcharge nothing published
         // for it — gpt-5.5-cyber, whose page is gone and whose row leaves the long columns empty, least of all.
         let tiered = OpenAIPricing.table.filter { $0.value.longContextThreshold != nil }.keys.sorted()
-        let everyRowThatCarriesTheTier = (published.map(\.id) + ["gpt-5.6-cyber"]).sorted()
+        let everyRowThatCarriesTheTier = (published.map(\.id) + ["gpt-5.6-cyber", "gpt-6-cyber"]).sorted()
         #expect(tiered == everyRowThatCarriesTheTier)
         #expect(OpenAIPricing.rates(for: "gpt-5.5-cyber")?.longContextThreshold == nil)
     }
@@ -157,6 +168,11 @@ import Testing
         #expect(OpenAIPricing.rates(for: "gpt-5.4-mini-high") == nil)
         // Published with a dash in every column, so there is no rate to apply to it.
         #expect(OpenAIPricing.rates(for: "gpt-5.4-cyber") == nil)
+        // GPT-6.2 Sol has its own row; a sibling the table does not hold has no exact row (`estimate` guesses it).
+        #expect(OpenAIPricing.rates(for: "gpt-6.2-sol") == OpenAIRates(input: 2, cachedInput: 0.1, output: 10, cacheWrite: 2.5, longContext: 272_000))
+        #expect(OpenAIPricing.rates(for: "gpt-6.2-sol-mini") == nil)
+        // Codex's hidden approval reviewer has no published rate of its own.
+        #expect(OpenAIPricing.rates(for: "codex-auto-review") == nil)
         // Order cannot shadow: every id in the table resolves to its own row, whatever order the rows were written.
         for (id, rates) in OpenAIPricing.table { #expect(OpenAIPricing.rates(for: id) == rates, "\(id)") }
     }
@@ -178,14 +194,53 @@ import Testing
         #expect(OpenAIPricing.digest(of: one) != OpenAIPricing.digest(of: underAnotherId))
     }
 
-    /// The id here is a real model inside a family the table holds, published with no price at all: the case that
-    /// matters, because an id outside every family would take the one path that returned nil even under the old
-    /// prefix lookup.
-    @Test func anUnpricedModelCostsNothingAndIsNamed() {
-        let jsonl = [turnContext(model: "gpt-5.4-cyber"), record("resp_a", input: 1_000_000, cached: 0, output: 100_000)].joined(separator: "\n")
-        let result = priced(jsonl)
-        #expect(result.cost == 0)
-        #expect(result.unpriced == ["gpt-5.4-cyber"])
+    /// No Codex turn is counted as free: an id with no published row is priced at a guess labelled `.family`, the
+    /// row it is a configuration of when there is one and Codex's default model's when there is none.
+    @Test func anUnlistedModelIsPricedAtALabelledGuess() {
+        // gpt-5.4-cyber publishes a dash in every column; it takes gpt-5.4's row: 200K x $2.50 + 100K x $15.
+        let cyber = [turnContext(model: "gpt-5.4-cyber"), record("resp_a", input: 200_000, cached: 0, output: 100_000)].joined(separator: "\n")
+        #expect(abs(priced(cyber).cost - 2) < 1e-9)
+        #expect(priced(cyber).unpriced.isEmpty)
+        #expect(OpenAIPricing.estimate("gpt-5.4-cyber")?.source == .family)
+        // gpt-6-astra-law publishes no write rate and is a configuration of gpt-6-astra.
+        #expect(OpenAIPricing.estimate("gpt-6-astra-law")?.rates == OpenAIPricing.table["gpt-6-astra"])
+        // Codex's approval reviewer has no line of its own and takes the default model's row: 200K x $2.
+        let review = [turnContext(model: "codex-auto-review"), record("resp_b", input: 200_000, cached: 0, output: 0)].joined(separator: "\n")
+        #expect(abs(priced(review).cost - 0.4) < 1e-9)
+        #expect(priced(review).unpriced.isEmpty)
+        #expect(OpenAIPricing.estimate("codex-auto-review")?.source == .family)
+        // An exact row is never a guess.
+        #expect(OpenAIPricing.estimate("gpt-6.2-sol")?.source == .builtIn(OpenAIPricing.snapshotDate))
+    }
+
+    /// The guess is for OpenAI's own turns. A rollout whose `session_meta` names another provider (Codex run against
+    /// a local model) keeps an unlisted id at nothing and named, since no OpenAI row is a rate for it; an id that
+    /// does have a row is priced at it whatever the provider, as before; and a rollout that names OpenAI is guessed.
+    @Test func aTurnOnAnotherProviderIsNeverGuessed() {
+        func meta(_ provider: String) -> String {
+            #"{"timestamp":"2026-09-01T13:59:00.000Z","type":"session_meta","payload":{"id":"t1","cwd":"/Users/someone/Developer/notchmeter","originator":"codex_cli_rs","cli_version":"1.0.0","model_provider":"\#(provider)"}}"#
+        }
+        let turn = record("resp_a", input: 200_000, cached: 0, output: 0)
+        let local = priced([meta("ollama"), turnContext(model: "qwen3-coder"), turn].joined(separator: "\n"))
+        #expect(local.cost == 0)
+        #expect(local.unpriced == ["qwen3-coder"])
+        #expect(local.entries.first?.provider == "ollama")
+        let listed = priced([meta("azure"), turnContext(model: "gpt-6.2-sol"), turn].joined(separator: "\n"))
+        #expect(abs(listed.cost - 0.4) < 1e-9)
+        let openAI = priced([meta("openai"), turnContext(model: "codex-auto-review"), turn].joined(separator: "\n"))
+        #expect(abs(openAI.cost - 0.4) < 1e-9)
+        #expect(openAI.unpriced.isEmpty)
+        // An older build's rollout has only `token_count` events; they carry the rollout's provider too.
+        let event = tokenCount(input: 200_000, cached: 0, output: 0, at: "2026-09-01T14:29:00.000Z")
+        let localEvents = priced([meta("ollama"), turnContext(model: "qwen3-coder"), event].joined(separator: "\n"))
+        #expect(localEvents.cost == 0)
+        #expect(localEvents.unpriced == ["qwen3-coder"])
+        #expect(localEvents.entries.first?.provider == "ollama")
+        // A rollout that names no provider is read as OpenAI's, and its unlisted id is guessed.
+        let unnamed = priced([turnContext(model: "codex-auto-review"), turn].joined(separator: "\n"))
+        #expect(unnamed.entries.first?.provider == nil)
+        #expect(abs(unnamed.cost - 0.4) < 1e-9)
+        #expect(unnamed.unpriced.isEmpty)
     }
 
     /// A rollout an older Codex wrote carries `token_count` events instead; `last_token_usage` is the turn that
@@ -269,6 +324,61 @@ import Testing
         let kept = history.load(calendar: utc)[utc.startOfDay(for: now)]
         #expect(abs((kept?.cost ?? 0) - 0.0469) < 1e-9)
         #expect(kept?.priceSources == [.builtIn(OpenAIPricing.snapshotDate)])
+    }
+
+    /// The history keeps the larger figure for a day, because a smaller one is normally a deleted rollout. A day
+    /// priced at a guess is the exception: once a price is published for the model and every turn is still on
+    /// disk, the day takes the published figure, here and on file. A rollout deleted after that lowers nothing.
+    @Test func aGuessedDayTakesThePublishedPriceOnceThereIsOneAndADeletedRolloutStillLowersNothing() async throws {
+        defer { PricingCatalog.apply(nil) }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("notchmeter-codex-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        // 200K input on the approval reviewer, guessed at gpt-6.2-sol's $2: $0.40. Beside it, $0.014 at a listed row.
+        let guessed = try write([turnContext(model: "codex-auto-review"), record("resp_a", input: 200_000, cached: 0, output: 0)].joined(separator: "\n"), into: home)
+        let listed = guessed.deletingLastPathComponent().appendingPathComponent("rollout-2026-09-01T14-10-00-s2.jsonl")
+        try Data([turnContext(model: "gpt-5.3-codex"), record("resp_b", input: 4000, cached: 0, output: 500)].joined(separator: "\n").utf8).write(to: listed)
+        let history = CostHistory(url: home.appendingPathComponent("daily.jsonl"), tool: .codex)
+        let today = utc.startOfDay(for: now)
+        func scan() async throws -> Double {
+            let scanner = CodexCostScanner(root: home, history: history)
+            return try #require(await scanner.scan(now: now, weekStart: today, calendar: utc)).totals(.today).cost
+        }
+        let atTheGuess = 0.414
+        #expect(abs(try await scan() - atTheGuess) < 1e-9)
+        #expect(history.load(calendar: utc)[today]?.priceSources.contains(.family) == true)
+        // OpenAI publishes the reviewer at $0.50, in force before the turn: the same 200K is $0.10.
+        let published = try PricingCatalogValidation.catalog(openai: [PricingCatalogValidation.openai("codex-auto-review", effective: "2026-08-01", input: 0.5, output: 2)])
+        #expect(PricingCatalog.apply(try PricingCatalog.parse(published)))
+        let atThePublishedPrice = 0.114
+        #expect(abs(try await scan() - atThePublishedPrice) < 1e-9)
+        let kept = try #require(history.load(calendar: utc)[today])
+        #expect(abs(kept.cost - atThePublishedPrice) < 1e-9)
+        #expect(!kept.priceSources.contains(.family))
+        // The listed rollout is deleted: fewer tokens than the day on file, so the day keeps its figure.
+        try FileManager.default.removeItem(at: listed)
+        #expect(abs(try await scan() - atThePublishedPrice) < 1e-9)
+        #expect(abs((history.load(calendar: utc)[today]?.cost ?? 0) - atThePublishedPrice) < 1e-9)
+    }
+
+    /// The rule under the test above, on its own: a lower recomputed day replaces the line on file only when that
+    /// line was guessed and the recomputed day still counts all of its tokens, in every bucket and for every model.
+    @Test func aLowerDayReplacesTheLineOnFileOnlyWhenItWasGuessedAndNothingIsMissing() {
+        func day(_ cost: Double, input: Int, models: [String: Int], sources: Set<PriceSource>) -> CostHistory.Record {
+            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: [:], byProject: [:], byModelTokens: models, priceSources: sources)
+        }
+        let built = PriceSource.builtIn(OpenAIPricing.snapshotDate)
+        let guessed = day(0.4, input: 200_000, models: ["codex-auto-review": 200_000], sources: [.family])
+        // The same turns at a published price.
+        #expect(guessed.isRepriced(by: day(0.1, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
+        // Fewer tokens: a rollout was deleted.
+        #expect(!guessed.isRepriced(by: day(0.1, input: 150_000, models: ["codex-auto-review": 150_000], sources: [built])))
+        // As many tokens, on another model: the guessed rollout was deleted and a cheaper one written since.
+        #expect(!guessed.isRepriced(by: day(0.03, input: 300_000, models: ["gpt-6-luna": 300_000], sources: [built])))
+        // A line that was never guessed keeps its larger figure whatever is recomputed.
+        let exact = day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])
+        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])))
+        // A higher figure is not this rule's business; the ordinary larger-wins rule takes it.
+        #expect(!guessed.isRepriced(by: day(0.5, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
     }
 
     /// A session resumed for weeks keeps one rollout whose file is recent while most of its turns are older than
