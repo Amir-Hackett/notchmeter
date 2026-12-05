@@ -324,7 +324,7 @@ enum DemoFixtures {
         }
     }
 
-    /// The news the moment's last hook event raises (NotchNews.from), for the notch's peek and glow: the
+    /// The news the moment's last hook event raises (NotchNews.from), for the notch's peek: the
     /// notchmeter session's permission prompt or question, or its long turn ending. Read off the tracker, so the
     /// project and the assistant are the session's own; nil if the moment's session is somehow not there, and for
     /// the working moment, where nothing has started waiting and no turn has ended.

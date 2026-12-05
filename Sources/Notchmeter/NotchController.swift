@@ -427,10 +427,8 @@ final class NotchController: NSObject, PanelPresenting {
     /// Which window holds the panel closed, for the oracle's cause.
     private var holdCause: PanelCause = .settings
     private var reporter = PanelReporter()
-    /// The light under the collapsed notch (NotchGlow), in a click-through window of its own.
-    private let glow = NotchGlowPresenter()
     /// The readouts on screen, for a scroll over one of them (RingRetarget), and the label naming the window a
-    /// scroll moved a ring to, in a click-through window of its own like the glow.
+    /// scroll moved a ring to, in a click-through window of its own.
     private let ringTargets = RingTargets()
     private let ringLabel = RingLabelPresenter()
     /// The window a file dragged onto the collapsed notch lands on (DropCatcher): the notch panel's own level
@@ -515,10 +513,10 @@ final class NotchController: NSObject, PanelPresenting {
             }
         }))
         observers.append((.default, NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            // The glow's window is placed from the regions, and nothing it observes changes with the screen.
+            // The drop catcher's window is placed from the regions, and nothing it observes changes with the screen.
             Task { @MainActor in
                 self?.refreshRegions()
-                self?.refreshGlow()
+                self?.placeDropCatcher()
             }
         }))
         // Local monitors run on the main thread. assumeIsolated must return something Sendable, which NSEvent is not,
@@ -611,7 +609,7 @@ final class NotchController: NSObject, PanelPresenting {
 
     func remeasure() {
         refreshRegions()
-        refreshGlow()
+        placeDropCatcher()
     }
 
     func holdOpen(_ held: Bool) {
@@ -640,7 +638,7 @@ final class NotchController: NSObject, PanelPresenting {
         guard hide != suppressedForFullScreen else { return false }
         suppressedForFullScreen = hide
         reporter.report(.compact, cause: .fullScreen)
-        refreshGlow()
+        placeDropCatcher()
         guard hide else { return true }
         hover.stop()
         // Drive the notch to hidden rather than ordering its window out: it early-returns from a transition
@@ -708,7 +706,6 @@ final class NotchController: NSObject, PanelPresenting {
         // alone, its two-second poll outlived the controller: see FullScreenWatch.deinit.
         fullScreenWatch?.stop()
         fullScreenWatch = nil
-        glow.close()
         ringLabel.close()
         dropCatcher.close()
         transitionSerial += 1
@@ -769,9 +766,9 @@ final class NotchController: NSObject, PanelPresenting {
         if prefs.notchNews, let news = store.peek, NotchNews.opensOnSession(cause) { focus(on: news) }
         expanding = false
         reporter.report(.expanded, cause: cause, parts: NotchExpandedView(store: store, prefs: prefs, actions: actions).shownParts)
-        // The panel covers the strip the words were in and the edge the light spilled from.
+        // The panel covers the strip the words were in.
         store.endPeek()
-        refreshGlow()
+        placeDropCatcher()
         let serial = beginTransition()
         if let carryOut { await carryOut(.expand) } else { await notch.expand(on: screen) }
         // Only a panel that is still open takes the keyboard. The wait above is DynamicNotchKit's 0.4 s, and a panel
@@ -813,7 +810,7 @@ final class NotchController: NSObject, PanelPresenting {
             store.panelClosed()
         }
         endTransition(serial)
-        refreshGlow()
+        placeDropCatcher()
     }
 
     private func beginTransition() -> Int {
@@ -891,16 +888,10 @@ final class NotchController: NSObject, PanelPresenting {
         }
     }
 
-    /// The light under the notch, from the latest news and whether anything still waits (NotchGlow.state). Only
-    /// while the strip is collapsed and on screen: the open panel covers where it would fall.
-    private func refreshGlow() {
-        let waiting = !store.awaitingInput.filter(store.isShown).isEmpty
-        let state = canShowPeek ? NotchGlow.state(news: store.glowNews, waiting: waiting, enabled: prefs.notchGlow, now: Date()) : nil
-        let compact = hover.regions.compact.insetBy(dx: Self.compactMargin, dy: 0)
+    /// The drop catcher (DropCatcher), framed from the collapsed shape and gone with the readouts, so it is
+    /// re-placed whenever the regions or what covers them change.
+    private func placeDropCatcher() {
         let behavior = Self.collectionBehavior(showOverFullScreen: !suppressedForFullScreen)
-        glow.show(state, under: compact, behavior: behavior, screen: screen.localizedName)
-        // The drop catcher is framed from the same rectangle and goes away with the readouts, so it is kept here
-        // rather than at every call that re-places the glow.
         dropCatcher.show(prefs.fileDrop && !suppressedForFullScreen, under: hover.regions.compact, behavior: behavior)
     }
 
@@ -979,13 +970,13 @@ final class NotchController: NSObject, PanelPresenting {
                  // The conversion on its own: the Cost card's rate line comes and goes with it whether or not a
                  // budget is set, and monthlyBudgetUSD reads it only while one is.
                  prefs.monthlyBudgetUSD, prefs.currencyConversion, prefs.compactSide, prefs.autoCompactFit, prefs.sessionsCard, prefs.jumpToTerminal, store.hooksInstalled, store.openCodePluginInstalled,
-                 store.openSessionLists, store.planPreviews, store.peek, store.glowNews, prefs.notchNews, prefs.notchGlow, prefs.ringSymbols,
+                 store.openSessionLists, store.planPreviews, store.peek, prefs.notchNews, prefs.ringSymbols,
                  prefs.notchNewsStyle, store.unfoldedSuggestions, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial,
                  prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent, prefs.usageStyle, prefs.hourClock,
                  prefs.closedWhileWorking, prefs.closedWhenQuiet, store.closedNotchPhase, prefs.sessionRows, prefs.sessionRowLead,
                  prefs.fileDrop)
             refreshRegions()
-            refreshGlow()
+            placeDropCatcher()
             hover.dwell = prefs.hoverDelay
             hover.gestures = prefs.gesturesEnabled && !AccessibilityDisplay.shared.motionReduced
             applyWindowBehaviour()

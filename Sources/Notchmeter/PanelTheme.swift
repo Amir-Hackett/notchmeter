@@ -7,7 +7,7 @@ import SwiftUI
 /// the panel reads as one shape with the hardware notch. Paper is that notch inverted — the black stays round it as
 /// a bezel and a frame, and the sheet inside is light, with dark ink printed on it rather than light lit up.
 ///
-/// Only the open panel changes. The strip beside the notch, the news peek and the glow are drawn on the notch's
+/// Only the open panel changes. The strip beside the notch and the news peek are drawn on the notch's
 /// black band in every theme, so nothing there can go black on black, and the pill an edge layout sits in keeps
 /// following Appearance as it always has.
 enum PanelTheme: String, CaseIterable, Codable, Sendable {

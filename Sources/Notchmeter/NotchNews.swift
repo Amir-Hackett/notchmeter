@@ -3,7 +3,7 @@ import Foundation
 
 /// Something the collapsed notch announces: a session started waiting on the user, or finished a turn worth
 /// being told about. The rings already say that *something* happened (ToolSignal); this names the session and
-/// the reason, briefly, beside the notch (the peek, `NotchPeek`), and lights the glow under it (`NotchGlow`).
+/// the reason, briefly, beside the notch (the peek, `NotchPeek`).
 ///
 /// It is built from what the hook already told the session tracker, never from a file's modification time, for
 /// the reason ToolSignal gives: a line in the strip asserting a wait has to be a wait some hook said began. A Claude
@@ -76,7 +76,7 @@ struct NotchNews: Equatable, Sendable {
             }
         }
 
-        /// The symbol in front of the words, so the reason is never carried by the glow's colour alone. The wait
+        /// The symbol in front of the words, so the reason is never carried by colour alone. The wait
         /// and the finish reuse the card's symbols (ToolSignal.symbolName) so the strip and the panel agree, and
         /// the three troubles the symbols of their marks on the session's row.
         var symbolName: String {
@@ -337,37 +337,5 @@ enum Marquee {
         let travel = travel(overflow: overflow, shown: shown)
         guard travel > 0, elapsed > lead else { return 0 }
         return min(travel, CGFloat(elapsed - lead) * speed(travel: travel, shown: shown))
-    }
-}
-
-/// The light under the notch for the same news. A wait blooms in the "needs you" blue (Palette.calm) and then
-/// settles to an ember that stays while anything still waits; a finish blooms white and goes. Colour is never the
-/// only channel: the peek beside it names the reason in words and a symbol, and the rings carry their marks.
-enum NotchGlow: Equatable {
-    enum Tint: String, Equatable { case calm, soft }
-
-    /// Bright, for `bloomFor` after the news.
-    case bloom(Tint)
-    /// Faint, for as long as a session waits.
-    case ember
-
-    static let bloomFor: TimeInterval = 3
-
-    /// The whole rule. `news` is the latest announcement, `waiting` whether any shown assistant still waits.
-    static func state(news: NotchNews?, waiting: Bool, enabled: Bool, now: Date) -> NotchGlow? {
-        guard enabled else { return nil }
-        if let news, now.timeIntervalSince(news.at) < bloomFor, now >= news.at {
-            return .bloom(news.reason.isWait ? .calm : .soft)
-        }
-        return waiting ? .ember : nil
-    }
-
-    /// The oracle's word for a state.
-    static func name(_ state: NotchGlow?) -> String {
-        switch state {
-        case .bloom(let tint): "bloom-\(tint.rawValue)"
-        case .ember: "ember"
-        case nil: "none"
-        }
     }
 }

@@ -347,9 +347,8 @@ struct RingLabelView: View {
     }
 }
 
-/// Shows the label for `RingLabel.shownFor` in a click-through window of its own, the way the glow under the notch
-/// is drawn (NotchGlowPresenter): a window that ignores the mouse cannot take a click or a scroll meant for what is
-/// under it, and drawing outside the notch's own window keeps the strip's measured width untouched. In over 200 ms
+/// Shows the label for `RingLabel.shownFor` in a click-through window of its own: a window that ignores the mouse
+/// cannot take a click or a scroll meant for what is under it, and drawing outside the notch's own window keeps the strip's measured width untouched. In over 200 ms
 /// easing out, away over 150 ms easing in; under Reduce Motion it appears and goes without a fade. VoiceOver
 /// hears the same words as an announcement, since the window itself is hidden from it.
 @MainActor

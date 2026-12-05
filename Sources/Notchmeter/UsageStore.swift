@@ -382,9 +382,6 @@ final class UsageStore {
     private(set) var peek: NotchNews?
     /// Whether the peek's words are fading out where they stand before it leaves the strip (fadePeek).
     private(set) var peekFading = false
-    /// The news the glow under the notch is blooming for (NotchGlow), for `NotchGlow.bloomFor`; nil otherwise.
-    /// Separate from `peek` because the two last different times and are switched off separately.
-    private(set) var glowNews: NotchNews?
     /// Whether the closed notch is in its work phase or quiet (ClosedNotch), the hold after the last activity
     /// included. Stored and observed rather than computed in the view, because the notch is measured from the
     /// view (NotchController.refreshRegions): a phase that ended on a clock with nothing observed changing would
@@ -397,12 +394,11 @@ final class UsageStore {
     @ObservationIgnored private(set) var latestNews: NotchNews?
     /// Whether a strip that can show the peek is on screen and collapsed; wired by the app delegate to its notch
     /// presenters. News that arrives with none of them (the panel open, a full-screen app over the notch, an edge
-    /// layout) still lights the glow and is still announced, but draws no words nobody would see.
+    /// layout) is still announced, but draws no words nobody would see.
     @ObservationIgnored var canPeek: () -> Bool = { false }
     /// Posts the news to VoiceOver; wired by the app delegate (NotchNewsAnnouncer).
     @ObservationIgnored var announceNews: (NotchNews.Words) -> Void = { _ in }
     @ObservationIgnored private var peekEnd: Task<Void, Never>?
-    @ObservationIgnored private var glowEnd: Task<Void, Never>?
     /// A session began holding for a decision its hook is waiting on; wired to NotchActions.showPrompt by the app
     /// delegate, so the panel can open on the request.
     @ObservationIgnored var promptRequested: (AgentSession, PendingRequest) -> Void = { _, _ in }
@@ -830,7 +826,6 @@ final class UsageStore {
         sessions.clearTitles()
         attentionNotice = attentionNotice.map { AttentionNotice(session: $0.session.withoutTitles(), event: $0.event, forCursorCard: $0.forCursorCard) }
         peek = peek?.withoutTitle()
-        glowNews = glowNews?.withoutTitle()
         latestNews = latestNews?.withoutTitle()
         closePlanPreviews()
         cursorNamesTried = [:]
@@ -1243,11 +1238,10 @@ final class UsageStore {
         updateClosedNotch(now: now)
     }
 
-    /// Puts news on the strip and under it with no clock to take it down, for a still of it (`--render-assets`):
+    /// Puts news on the strip with no clock to take it down, for a still of it (`--render-assets`):
     /// a picture is one instant, and `announce` would schedule its own end and ask whether a strip is on screen.
     func seed(news: NotchNews?) {
         peek = news
-        glowNews = news
         latestNews = news
     }
 
@@ -2792,27 +2786,17 @@ final class UsageStore {
         return facts
     }
 
-    /// News for the collapsed notch (NotchNews): the peek names it for four seconds when the setting is on and a
-    /// collapsed strip can show it, the glow blooms for it when that setting is on, and VoiceOver is told either
-    /// way one of them is, since the listener has no other way to catch a light or two words that come and go.
+    /// News for the collapsed notch (NotchNews): while the setting is on, the peek names it for four seconds when a
+    /// collapsed strip can show it, and VoiceOver is told whether or not one can, since the listener has no other
+    /// way to catch two words that come and go.
     /// The oracle records the peek going up and coming down with the reason and the session, never the project.
     func announce(_ news: NotchNews, now: Date = Date()) {
-        guard prefs.notchNews || prefs.notchGlow,
-              NotchNews.isDue(news, showing: peek, last: latestNews, now: now) else { return }
+        guard prefs.notchNews, NotchNews.isDue(news, showing: peek, last: latestNews, now: now) else { return }
         latestNews = news
-        if prefs.notchGlow {
-            glowNews = news
-            glowEnd?.cancel()
-            glowEnd = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(NotchGlow.bloomFor))
-                guard !Task.isCancelled else { return }
-                self?.glowNews = nil
-            }
-        }
         // A request that opened the panel on its card, or a card the attention setting is opening it on (a glance,
         // or Open the panel), is already in front of the reader; words beside a notch the panel is growing out of
-        // would only flash on the way. The glow and the announcement still go: neither is drawn by the strip.
-        if prefs.notchNews, !panelOpenedForPrompt, attentionNotice == nil, canPeek() {
+        // would only flash on the way. The announcement still goes: it is not drawn by the strip.
+        if !panelOpenedForPrompt, attentionNotice == nil, canPeek() {
             if let showing = peek { Oracle.shared.emit("peek", Self.peekFacts(showing, action: "hidden")) }
             peek = news
             peekFading = false
@@ -2828,16 +2812,15 @@ final class UsageStore {
     }
 
     /// Settings' Test in the notch: a sample finished turn put through `announce`, the path a hook's news takes, so
-    /// the peek, the glow and the VoiceOver announcement are the real ones under the real settings. The session id
+    /// the peek and the VoiceOver announcement are the real ones under the real settings. The session id
     /// is new each second, or a second press inside `NotchNews.repeatAfter` would be dropped as a repeat; it names
     /// no session, so a click on the peek opens the whole panel. Returns the line Settings shows under the button.
     func testNotchNews(now: Date = Date()) -> String {
-        guard prefs.notchNews || prefs.notchGlow else { return L("Show news in the notch and Glow under the notch for news are both off.") }
+        guard prefs.notchNews else { return L("Show news in the notch is off.") }
         let news = NotchNews(reason: .finished, sessionID: "notchmeter-test-\(Int(now.timeIntervalSince1970))", tool: .claude,
                              project: L("%@ test", AppInfo.name), at: now)
         announce(news, now: now)
         if peek == news { return L("Shown beside the notch.") }
-        if glowNews == news { return L("Glowing under the notch. The words need the notch closed and on screen.") }
         return L("The notch can't show it right now: it is open, hidden by a full-screen app, or busy with a waiting session.")
     }
 

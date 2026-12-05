@@ -102,7 +102,7 @@ enum SettingsSearch {
             L("Notify when an assistant waits for you"), L("Notify when a turn finishes"), L("Only turns longer than"), L("Call a quiet Cursor turn a possible wait after"),
             L("Notify when a session compacts, may be stuck or is refused"),
             L("Stay quiet while a terminal or editor is in front"), L("Colour the rings when an assistant waits or finishes"),
-            L("Show news in the notch"), L("Glow under the notch for news"), L("When an assistant waits for you, or a turn finishes"),
+            L("Show news in the notch"), L("When an assistant waits for you, or a turn finishes"),
             L("Quiet hours"), L("Test notification"), L("Test in the notch"))
         add(.sounds, L("Sounds"), L("Play sounds"), L("Turn finished"), L("Waiting reminder"), L("Permission request"), L("Question"),
             L("Plan ready to approve"), L("Limit alert"), L("Silence"))
