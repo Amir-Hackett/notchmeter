@@ -1332,7 +1332,7 @@
 "Cursor's plan is ready to build" = "Kế hoạch của Cursor đã sẵn sàng để xây dựng";
 "Opened in Cursor: its Build card is not on screen, so press Build there" = "Đã mở trong Cursor: thẻ Build không có trên màn hình, hãy bấm Build ở đó";
 "Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter." = "Cần Trợ năng: Cài đặt hệ thống › Quyền riêng tư & Bảo mật › Trợ năng › Notchmeter.";
-"While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings." = "Khi bật mục này, trong một lượt Cursor coi Notchmeter là trình đọc màn hình và trình soạn thảo của nó hiện Screen Reader Optimized. Để giữ nguyên trình soạn thảo, hãy đặt editor.accessibilitySupport thành off trong cài đặt của Cursor.";
+"While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings." = "Khi một lượt Cursor đang diễn ra, Cursor coi Notchmeter là trình đọc màn hình và trình soạn thảo hiện Screen Reader Optimized. Điều đó hết khi lượt kết thúc. Để giữ nguyên trình soạn thảo suốt thời gian đó, hãy đặt editor.accessibilitySupport thành off trong cài đặt của Cursor.";
 "View Plan" = "View Plan";
 "A Cursor background agent" = "Một tác tử nền của Cursor";
 "Opened in Cursor: turn on Mirror Cursor's cards to build from the notch" = "Đã mở trong Cursor: bật “Phản chiếu thẻ của Cursor” để xây dựng từ notch";

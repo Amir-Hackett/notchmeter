@@ -231,8 +231,11 @@ final class UsageStore {
     @ObservationIgnored private var cursorPressCount = 0
     /// The row each card on screen was first put on, by card: which chat spoke last changes while a card waits.
     @ObservationIgnored private var cursorCardOwners: [String: String] = [:]
-    /// Cursor's windows were read since *Mirror Cursor's cards* was last off, so Cursor is owed a `release`.
+    /// Cursor's windows were read since the tree was last handed back, so Cursor is owed a `release`.
     @ObservationIgnored private var cursorTreeAsked = false
+    /// Build is in its own read of Cursor's windows (`cursorPlanAction`). The tree stays up until that read,
+    /// and a press it starts, have finished: handing it back in the middle drops the elements the press uses.
+    @ObservationIgnored private var cursorPlanScanning = false
     /// Cards whose chat's name was looked up among Cursor's own names, and the ones whose look-up is still out
     /// (awaitsChatNames). A card is looked up once, and waits off the rows only while its look-up is out.
     @ObservationIgnored private var cursorCardNamesTried: Set<String> = []
@@ -2995,24 +2998,31 @@ extension UsageStore {
             && sessions.all.contains { $0.tool == .cursor && $0.host == nil && ($0.isWorking || $0.isWaiting) }
     }
 
-    /// One read of Cursor's windows a second while wanted, off the main actor; nothing at all otherwise. Turning
-    /// the setting off hands Cursor's accessibility tree back (CursorUIControlling.release). The same loop looks
-    /// at each followed plan file's date, whatever the setting (refreshChangedCursorPlans).
+    /// One read of Cursor's windows a second while wanted, off the main actor; nothing at all otherwise. A spell
+    /// of reads hands Cursor's accessibility tree back when it ends (releaseCursorTreeIfIdle), not after each
+    /// read: that once-a-second toggle is Screen Reader Optimized coming and going. The same loop looks at each
+    /// followed plan file's date, whatever the setting (refreshChangedCursorPlans).
     func startCursorWatch() {
         cursorWatch?.cancel()
         cursorWatch = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                self.refreshChangedCursorPlans()
-                await self.readCursorQuestions()
-                if self.cursorWatchWanted {
-                    await self.readCursorCards()
-                } else {
-                    if !self.cursorCards.isEmpty { self.cursorCardsSeen([]) }
-                    if !self.prefs.cursorControl { self.releaseCursorTree() }
-                }
+                await self.advanceCursorWatch()
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    /// One pass of the Cursor watch, so a test can run it without the sleep. While a chat is in a turn the tree
+    /// stays up. When none is, and nothing is mid-press or mid-scan, it is handed back.
+    func advanceCursorWatch() async {
+        refreshChangedCursorPlans()
+        await readCursorQuestions()
+        if cursorWatchWanted {
+            await readCursorCards()
+        } else {
+            if !cursorCards.isEmpty { cursorCardsSeen([]) }
+            releaseCursorTreeIfIdle()
         }
     }
 
@@ -3047,6 +3057,14 @@ extension UsageStore {
             session.tool == .cursor && session.host == nil && (session.isWorking || session.isWaiting)
                 && now.timeIntervalSince(session.lastEvent) >= Self.cursorRefreshQuiet
         }
+    }
+
+    /// Hands Cursor's tree back once a spell of reading is over: no chat in a turn, no press still using the
+    /// elements its read saw, and no plan scan still walking the windows. A press comes first (`press`, `pick`,
+    /// `answer`), then this. Also on quit, through `releaseCursorTree`, which does not wait for the spell to end.
+    func releaseCursorTreeIfIdle() {
+        guard !cursorWatchWanted, cursorPressing.isEmpty, !cursorPlanScanning else { return }
+        releaseCursorTree()
     }
 
     /// Tells Cursor the app has stopped reading its windows, once per spell of reading; also on quit.
@@ -3489,14 +3507,18 @@ extension UsageStore {
             let name = CursorPlanFiles.allowed(file).flatMap(CursorPlanFiles.call(in:))?.name
             let ui = cursorUI
             cursorTreeAsked = true
+            // Held until the scan returns, so the watch does not hand the tree back while this read is still walking it.
+            cursorPlanScanning = true
             Task { [weak self] in
                 let cards = await Task.detached(priority: .userInitiated) { ui.scanForPlan() }.value
                 guard let self else { return }
+                self.cursorPlanScanning = false
                 if let card = CursorCards.planCard(named: name, in: cards), let build = CursorCards.buildOption(of: card) {
                     self.pressCursorCard(card, option: build.label, sessionID: sessionID)
                 } else {
                     _ = openPlan(file)
                     self.noteCursorAction(L("Opened in Cursor: its Build card is not on screen, so press Build there"), for: sessionID)
+                    self.releaseCursorTreeIfIdle()
                 }
             }
         }

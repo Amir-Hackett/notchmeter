@@ -1332,7 +1332,7 @@
 "Cursor's plan is ready to build" = "Cursor의 계획을 빌드할 준비가 되었습니다";
 "Opened in Cursor: its Build card is not on screen, so press Build there" = "Cursor에서 열었습니다. Build 카드가 화면에 없으니 그곳에서 Build를 누르세요";
 "Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter." = "손쉬운 사용 필요: 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용 › Notchmeter.";
-"While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings." = "이 설정이 켜져 있는 동안 턴이 진행되면 Cursor가 Notchmeter를 스크린 리더로 인식해 편집기에 Screen Reader Optimized가 표시됩니다. 편집기를 그대로 두려면 Cursor 설정에서 editor.accessibilitySupport를 off로 설정하세요.";
+"While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings." = "Cursor 채팅이 턴 중일 때 Cursor가 Notchmeter를 스크린 리더로 인식해 편집기에 Screen Reader Optimized가 표시됩니다. 턴이 끝나면 사라집니다. 편집기를 내내 그대로 두려면 Cursor 설정에서 editor.accessibilitySupport를 off로 설정하세요.";
 "View Plan" = "View Plan";
 "A Cursor background agent" = "Cursor 백그라운드 에이전트";
 "Opened in Cursor: turn on Mirror Cursor's cards to build from the notch" = "Cursor에서 열었습니다. 노치에서 빌드하려면 ‘Cursor 카드 미러링’을 켜세요";

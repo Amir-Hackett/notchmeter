@@ -1332,7 +1332,7 @@
 "Cursor's plan is ready to build" = "Cursor のプランをビルドできます";
 "Opened in Cursor: its Build card is not on screen, so press Build there" = "Cursor で開きました。Build カードが画面にないので、そこで Build を押してください";
 "Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter." = "アクセシビリティが必要です：システム設定 › プライバシーとセキュリティ › アクセシビリティ › Notchmeter。";
-"While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings." = "これがオンの間、ターン中は Cursor が Notchmeter をスクリーンリーダーとみなし、エディタに Screen Reader Optimized と表示されます。エディタを今のままにするには、Cursor の設定で editor.accessibilitySupport を off にしてください。";
+"While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings." = "Cursor のチャットがターン中のあいだ、Cursor は Notchmeter をスクリーンリーダーとみなし、エディタに Screen Reader Optimized と出ます。ターンが終わると消えます。そのあいだエディタをそのままにするには、Cursor の設定で editor.accessibilitySupport を off にしてください。";
 "View Plan" = "View Plan";
 "A Cursor background agent" = "Cursor のバックグラウンドエージェント";
 "Opened in Cursor: turn on Mirror Cursor's cards to build from the notch" = "Cursor で開きました。ノッチからビルドするには「Cursor のカードを映す」をオンにしてください";

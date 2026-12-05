@@ -59,11 +59,13 @@ the row ([docs/hooks.md](hooks.md#cursor)).
   Cursor to bring a window's contents up to date, for a window that is minimised or a Cursor that is hidden: what
   is at the middle of the window (a question, not an action), and `AXScrollToVisible` on the window's page, which
   moves nothing since the page is the whole of its window. Neither brings Cursor forward or moves its pointer or its
-  keyboard focus. Nothing else, in Cursor or anywhere. Turning the switch off, or quitting Notchmeter, sets
-  `AXManualAccessibility` back to false.
+  keyboard focus. Nothing else, in Cursor or anywhere. The attribute stays true for a whole turn: setting it false
+  after each one-second read would turn Screen Reader Optimized on and off every second. It is set back to false
+  when that turn ends, when the switch is turned off, or on quit.
 - **What Cursor does about it.** Asked for its tree, Cursor takes the asker for a screen reader: its editor's status
   bar shows *Screen Reader Optimized* while the tree is on (Cursor 3.23.12). `"editor.accessibilitySupport": "off"`
-  in Cursor's settings keeps the editor as it was; the cards are read either way.
+  in Cursor's settings keeps the editor as it was; a read and a press still succeed either way. The badge clears
+  when the turn ends, not only when Mirror is turned off.
 - **When it reads.** Once a second, only while the switch is on, the permission is granted, a Cursor chat on this
   Mac is in a turn (working, or waiting on a card) and the Mac is awake and unlocked; and when you press Build on a
   plan's row, which reads until it finds that plan's card, four times at most. Each read stops after 20,000 elements and is one message to Cursor per element (about 0.1 s for
