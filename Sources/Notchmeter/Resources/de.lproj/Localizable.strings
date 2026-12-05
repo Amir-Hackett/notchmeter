@@ -273,7 +273,7 @@
 "another user is logged in" = "ein anderer Benutzer ist angemeldet";
 "auto" = "Auto";
 "Auto" = "Automatisch";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "„Automatisch“ misst, wie weit die Menütitel der vordersten App reichen: beide Seiten, solange sie vor den linken Anzeigen enden, rechts der Notch, sobald sie hineinlaufen würden. Gemessen wird, wenn eine App nach vorn kommt, und das Ergebnis wird pro App gemerkt.";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "„Automatisch“ misst den Platz an beiden Enden der Menüleiste: links die Menütitel der vordersten App, rechts die Statusobjekte. Die Anzeigen bleiben auf beiden Seiten der Notch, solange auf jeder Seite eine Platz hat; wird eine Seite eng, wechselt eine Anzeige auf die andere, und nur wenn eine Seite gar keinen Platz mehr hat, stehen alle auf einer. Gemessen wird, wenn eine App nach vorn kommt, und das Ergebnis wird pro App gemerkt.";
 "backup at %@" = "Backup unter %@";
 "Bars" = "Balken";
 "Beside the notch" = "Neben der Notch";

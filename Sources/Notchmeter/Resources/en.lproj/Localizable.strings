@@ -272,7 +272,7 @@
 "another user is logged in" = "another user is logged in";
 "auto" = "auto";
 "Auto" = "Auto";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app.";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app.";
 "backup at %@" = "backup at %@";
 "Bars" = "Bars";
 "Beside the notch" = "Beside the notch";

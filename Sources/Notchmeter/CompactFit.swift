@@ -21,6 +21,7 @@ struct CompactFit: Equatable {
     var toolCount: Int
     var dropped: Int
     /// How many of the kept run go left of the notch under `.split`; nil outside Auto, and for a single side.
+    /// Usually the resting count (`splitLeadingCount`); another when only an uneven split fits (`splits`).
     var splitLeading: Int?
 
     /// Which of a readout's figures are drawn. `.outer` is a rung of Auto's ladder and nothing the user picks:
@@ -84,8 +85,9 @@ struct CompactFit: Equatable {
     /// negative — a menu bar whose titles run past the notch leaves −252 pt on the left — and `0 <= -252` is
     /// false, which would reject every fit that draws nothing on that side.
     ///
-    /// Candidates are tried in the order the reduction should be felt (`steps`): both sides of the notch first,
-    /// then the roomier single side, then the other, at every step of the ladder before the next step is tried.
+    /// Candidates are tried in the order the reduction should be felt (`steps`): both sides of the notch first —
+    /// as the split rests, then divided unevenly (`splits`) — then the roomier single side, then the other, at
+    /// every step of the ladder before the next step is tried.
     /// Keeping the tools, the default, thins the style with every tool intact — the chosen style, then each ring
     /// with its outer figure alone, then plain rings — and only then drops tools from the end of the order, so
     /// the tools the user put first are the ones that survive. Keeping the numbers drops tools from the end of the
@@ -94,11 +96,15 @@ struct CompactFit: Equatable {
     /// to go straight from the chosen style to bare rings, which threw away every number while keeping every tool
     /// — three mute rings where there was room for a couple of figures. The outer figure is the one the ring is
     /// for, so it is the one that stays; digits alone have no such rung, because a ring beside one figure is not a
-    /// smaller version of a readout that had no ring, and it is barely narrower. Which side of the notch a readout
-    /// is drawn on is not among the things a measurement is allowed to change: every split is the resting one,
-    /// and a half that will not fit costs the strip a rung of this ladder rather than sending a readout across the
-    /// notch. Never answers `.auto`, and never returns a fit that overlaps — when nothing fits, it answers with
-    /// the smallest strip there is.
+    /// smaller version of a readout that had no ring, and it is barely narrower.
+    ///
+    /// A split that will not fit as it rests is tried divided unevenly before the strip leaves a side of the notch
+    /// altogether (`splits`): the fewest readouts cross that will make it fit. The rule used to be the opposite —
+    /// every split was the resting one, so that a measurement could never send a readout across the notch — and
+    /// what it did instead was send all of them: a Focus icon appearing among the status items left the right a
+    /// few points short of the two readouts resting there, and three readouts piled up left of the notch under a
+    /// setting called Auto, with room for one of them standing empty on the right. Never answers `.auto`, and never returns a
+    /// fit that overlaps — when nothing fits, it answers with the smallest strip there is.
     static func resolve(notch: CGRect, menusEndX: CGFloat?, statusItemsStartX: CGFloat?, tools: Int,
                         style: CompactStyle, keep: CompactKeep, width: (Run) -> CGFloat) -> CompactFit {
         guard tools > 0, menusEndX != nil || statusItemsStartX != nil else { return .whole(side: .split, style: style) }
@@ -115,13 +121,13 @@ struct CompactFit: Equatable {
             return holds(halves.leading, in: leadingRoom) && holds(halves.trailing, in: trailingRoom)
         }
 
-        func rung(_ side: CompactSide, _ step: Step) -> CompactFit {
+        func rung(_ side: CompactSide, _ step: Step, leading: Int? = nil) -> CompactFit {
             CompactFit(side: side, style: step.style, figures: step.figures, toolCount: step.count, dropped: tools - step.count,
-                       splitLeading: side == .split ? splitLeadingCount(of: step.count) : nil)
+                       splitLeading: side == .split ? leading ?? splitLeadingCount(of: step.count) : nil)
         }
 
         let ladder = steps(style: style, tools: tools, keep: keep).flatMap { step in
-            [rung(.split, step), rung(roomier, step), rung(other, step)]
+            splits(of: step.count, roomier: roomier).map { rung(.split, step, leading: $0) } + [rung(roomier, step), rung(other, step)]
         }
         return ladder.first(where: fits) ?? rung(roomier, Step(style: .rings, figures: .all, count: 1))
     }
@@ -135,6 +141,21 @@ struct CompactFit: Equatable {
     /// and which then sit still. Keeping the lighter half on the moving end is what lets one arrangement stand
     /// for most of the day.
     static func splitLeadingCount(of count: Int) -> Int { count / 2 }
+
+    /// Every way a run can be drawn both sides of the notch, as how many go left of it, in the order they are
+    /// tried: the resting split first, then the ones that move the fewest readouts across from it, and of two
+    /// that move as many, the one that moves them towards the roomier end. Both ends keep at least one readout —
+    /// a "split" with an empty half is a single side, which the ladder tries next under its own name — except
+    /// the resting split of a single readout, which is that readout on the right.
+    static func splits(of count: Int, roomier: CompactSide) -> [Int] {
+        let resting = splitLeadingCount(of: count)
+        let uneven = (1 ..< max(count, 1)).filter { $0 != resting }.sorted { a, b in
+            let (da, db) = (abs(a - resting), abs(b - resting))
+            if da != db { return da < db }
+            return roomier == .leading ? a > b : a < b
+        }
+        return [resting] + uneven
+    }
 }
 
 

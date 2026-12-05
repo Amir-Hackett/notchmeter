@@ -272,7 +272,7 @@
 "Auto" = "自动";
 "another user is logged in" = "另一用户已登录";
 "auto" = "自动";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "“自动”会测量最前面应用的菜单标题延伸到哪里：菜单在左侧读数之前结束时用两侧，会碰到左侧读数时移到刘海右侧。它在应用切换到前台时测量，并记住每个应用。";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "“自动”会测量菜单栏两端的空间：左边是最前面应用的菜单标题，右边是状态项。只要两侧各放得下一个读数，就保持在刘海两侧；一侧变窄时把一个读数移到另一侧，只有在一侧完全没有空间时才全部放在同一侧。它在应用切换到前台时测量，并记住每个应用。";
 "backup at %@" = "备份于 %@";
 "Bars" = "条形";
 "Beside the notch" = "刘海旁边";

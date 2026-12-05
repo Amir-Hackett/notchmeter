@@ -255,7 +255,7 @@
 "Auto" = "Tự động";
 "another user is logged in" = "người dùng khác đang đăng nhập";
 "auto" = "tự động";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "Tự động đo các tiêu đề menu của ứng dụng đang ở trước vươn tới đâu: dùng cả hai bên khi chúng kết thúc trước các chỉ số bên trái, dồn sang phải tai thỏ khi chúng sẽ chạm vào. Nó đo khi một ứng dụng lên trước và nhớ từng ứng dụng.";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "Tự động đo khoảng trống ở hai đầu thanh menu: bên trái là các tiêu đề menu của ứng dụng đang ở trước, bên phải là các mục trạng thái. Nó giữ chỉ số ở cả hai bên tai thỏ khi mỗi bên còn chỗ cho một chỉ số, chuyển một chỉ số sang bên kia khi một bên đầy, và chỉ dùng một bên khi bên còn lại không còn chỗ. Nó đo khi một ứng dụng lên trước và nhớ từng ứng dụng.";
 "backup at %@" = "sao lưu tại %@";
 "Bars" = "Thanh";
 "Beside the notch" = "Cạnh tai thỏ";

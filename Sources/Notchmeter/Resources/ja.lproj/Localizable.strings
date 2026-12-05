@@ -255,7 +255,7 @@
 "Auto" = "自動";
 "another user is logged in" = "別のユーザーがログイン中";
 "auto" = "自動";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "自動は最前面のアプリのメニュー項目がどこまで伸びているかを測ります。左側の表示に届かないうちは両側に、ぶつかるときはノッチの右側にまとめます。アプリが前面に出たときに測り、アプリごとに覚えます。";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "自動はメニューバーの両端の空きを測ります。左は最前面のアプリのメニュー項目、右はステータス項目です。両側にそれぞれ表示が1つ入るうちはノッチの両側に置き、片側が狭くなると表示を1つ反対側へ移し、片側にまったく空きがないときだけ一方にまとめます。アプリが前面に出たときに測り、アプリごとに覚えます。";
 "backup at %@" = "バックアップ: %@";
 "Bars" = "バー";
 "Beside the notch" = "ノッチの横";
