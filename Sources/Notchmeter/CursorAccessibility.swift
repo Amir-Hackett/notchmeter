@@ -1051,8 +1051,14 @@ final class LiveCursorUI: CursorUIControlling, @unchecked Sendable {
 
     /// Chromium builds its web content's tree only for a client that asks for it this way. Asking has a cost the
     /// user can see: Cursor takes it for a screen reader, and its editor shows "Screen Reader Optimized" unless
-    /// `editor.accessibilitySupport` is "off" in Cursor's settings (seen on Cursor 3.23.12, 2026-10-03). So it is
-    /// asked for only while Mirror Cursor's cards is on, and handed back when that goes off (`release`).
+    /// `editor.accessibilitySupport` is "off" in Cursor's settings (seen on Cursor 3.23.12, 2026-10-03). A read
+    /// and a press do not look at that setting. Both still succeed with it off: the attribute is what builds the
+    /// tree, not screen reader mode (docs/permissions.md; LiveCursorUI never reads Cursor's settings).
+    ///
+    /// It is not set back to false at the end of each read. The watch reads once a second while a chat is in a
+    /// turn (`UsageStore.startCursorWatch`), and false then true each second is Screen Reader Optimized coming
+    /// and going. It stays on for that spell, and for a press that still holds elements from its own read, and
+    /// is handed back when the spell ends (`UsageStore.releaseCursorTreeIfIdle`), when Mirror goes off, or on quit.
     static let treeAttribute = "AXManualAccessibility"
     private let asked = OSAllocatedUnfairLock(initialState: false)
 

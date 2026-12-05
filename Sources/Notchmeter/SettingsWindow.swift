@@ -1682,7 +1682,7 @@ struct SettingsView: View {
             caption(L("Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter."))
         }
         if prefs.cursorControl {
-            caption(L("While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings."))
+            caption(L("While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings."))
         }
     }
 

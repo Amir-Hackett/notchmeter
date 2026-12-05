@@ -1352,7 +1352,7 @@
 "Cursor's plan is ready to build" = "Le plan de Cursor est prêt à construire";
 "Opened in Cursor: its Build card is not on screen, so press Build there" = "Ouvert dans Cursor : sa carte Build n’est pas à l’écran, appuyez donc sur Build là-bas";
 "Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter." = "Nécessite Accessibilité : Réglages Système › Confidentialité et sécurité › Accessibilité › Notchmeter.";
-"While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings." = "Tant que ce réglage est activé, Cursor prend Notchmeter pour un lecteur d'écran pendant un tour et son éditeur affiche Screen Reader Optimized. Pour garder l'éditeur tel quel, réglez editor.accessibilitySupport sur off dans les réglages de Cursor.";
+"While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings." = "Tant qu'une conversation Cursor est dans un tour, Cursor prend Notchmeter pour un lecteur d'écran et son éditeur affiche Screen Reader Optimized. Cela disparaît à la fin du tour. Pour garder l'éditeur tel quel tout du long, réglez editor.accessibilitySupport sur off dans les réglages de Cursor.";
 "View Plan" = "View Plan";
 "A Cursor background agent" = "Un agent d’arrière-plan de Cursor";
 "Opened in Cursor: turn on Mirror Cursor's cards to build from the notch" = "Ouvert dans Cursor : activez « Refléter les cartes de Cursor » pour construire depuis l’encoche";

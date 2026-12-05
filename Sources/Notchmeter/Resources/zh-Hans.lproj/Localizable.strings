@@ -1352,7 +1352,7 @@
 "Cursor's plan is ready to build" = "Cursor 的计划已可构建";
 "Opened in Cursor: its Build card is not on screen, so press Build there" = "已在 Cursor 中打开：Build 卡片不在屏幕上，请在那里按 Build";
 "Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter." = "需要辅助功能：系统设置 › 隐私与安全性 › 辅助功能 › Notchmeter。";
-"While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings." = "开启期间，Cursor 会在一轮对话进行时把 Notchmeter 当作屏幕阅读器，其编辑器会显示 Screen Reader Optimized。要让编辑器保持原样，请在 Cursor 的设置中把 editor.accessibilitySupport 设为 off。";
+"While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings." = "Cursor 的一轮对话进行时，Cursor 会把 Notchmeter 当作屏幕阅读器，其编辑器会显示 Screen Reader Optimized。该轮结束后即消失。要让编辑器一直保持原样，请在 Cursor 的设置中把 editor.accessibilitySupport 设为 off。";
 "View Plan" = "View Plan";
 "A Cursor background agent" = "Cursor 后台智能体";
 "Opened in Cursor: turn on Mirror Cursor's cards to build from the notch" = "已在 Cursor 中打开：打开“镜像 Cursor 的卡片”即可从刘海构建";

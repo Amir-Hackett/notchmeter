@@ -1352,7 +1352,7 @@
 "Cursor's plan is ready to build" = "План Cursor готов к сборке";
 "Opened in Cursor: its Build card is not on screen, so press Build there" = "Открыто в Cursor: карточки Build нет на экране, нажмите Build там";
 "Needs Accessibility: System Settings › Privacy & Security › Accessibility › Notchmeter." = "Нужен Универсальный доступ: Системные настройки › Конфиденциальность и безопасность › Универсальный доступ › Notchmeter.";
-"While this is on, Cursor takes Notchmeter for a screen reader during a turn and its editor shows Screen Reader Optimized. To keep the editor as it is, set editor.accessibilitySupport to off in Cursor's settings." = "Пока это включено, во время хода Cursor принимает Notchmeter за программу чтения с экрана, и его редактор показывает Screen Reader Optimized. Чтобы редактор остался прежним, задайте editor.accessibilitySupport значение off в настройках Cursor.";
+"While a Cursor chat is in a turn, Cursor takes Notchmeter for a screen reader and its editor shows Screen Reader Optimized. That clears when the turn ends. To keep the editor as it is the whole time, set editor.accessibilitySupport to off in Cursor's settings." = "Пока ход Cursor ещё идёт, Cursor принимает Notchmeter за программу чтения с экрана, и его редактор показывает Screen Reader Optimized. Это пропадает, когда ход заканчивается. Чтобы редактор оставался прежним всё время, задайте editor.accessibilitySupport значение off в настройках Cursor.";
 "View Plan" = "View Plan";
 "A Cursor background agent" = "Фоновый агент Cursor";
 "Opened in Cursor: turn on Mirror Cursor's cards to build from the notch" = "Открыто в Cursor: включите «Отражать карточки Cursor», чтобы собирать из выреза";

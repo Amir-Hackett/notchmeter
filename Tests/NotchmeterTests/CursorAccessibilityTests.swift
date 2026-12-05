@@ -2206,6 +2206,34 @@ final class SimulatedCursor: CursorWindowDriving {
         #expect(!store.cursorWatchWanted)
     }
 
+    /// `editor.accessibilitySupport` off is Cursor's setting. The store never reads it: a read and a press still
+    /// run, and the tree is held for the turn rather than handed back each second, which would flap Screen Reader
+    /// Optimized. The turn ending is what hands it back, with Mirror still on.
+    @Test @MainActor func aReadAndAPressDoNotNeedScreenReaderModeAndTheTurnEndingHandsTheTreeBack() async {
+        let suite = "NotchmeterTests.CursorCardStore.treeSpell"
+        let (store, ui, defaults) = store(suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        prompt(store, "c1", project: "proj")
+        ui.cards = [run("proj")]
+        await store.advanceCursorWatch()
+        #expect(ui.scans == 1, "a read runs without screen reader mode")
+        #expect(ui.released == 0, "held for the turn")
+        await store.advanceCursorWatch()
+        #expect(ui.scans == 2)
+        #expect(ui.released == 0, "not handed back each second")
+
+        let card = run("proj")
+        store.pressCursorCard(card, option: "Run", sessionID: key("c1"))
+        await until { ui.pressed == ["run:Run"] && store.cursorPressing.isEmpty }
+        #expect(ui.released == 0, "the press uses the elements its own read saw, before any hand-back")
+
+        store.hookReceived(Hook.Message(event: "Stop", needsInput: false, sessionID: "c1", project: "proj", tool: .cursor), now: t0.addingTimeInterval(5))
+        #expect(!store.cursorWatchWanted)
+        await store.advanceCursorWatch()
+        await until { ui.released == 1 }
+        #expect(ui.released == 1, "the turn ending hands the tree back, with Mirror still on")
+    }
+
     @Test @MainActor func buildReadsCursorItselfAndPressesThePlansBuild() async {
         let suite = "NotchmeterTests.CursorCardStore.build"
         let (store, ui, defaults) = store(suite)
