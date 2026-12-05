@@ -730,7 +730,7 @@ struct SettingsView: View {
                     Text(side.title).tag(side)
                 }
             }
-            .help(L("Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app."))
+            .help(L("Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app."))
             paragraph(L("Both sides reads as centred on the notch. An app with many menus can reach past its left edge; right of the notch always clears them."))
             // Only under Auto: a fixed side never gives anything up, so there is nothing for this to order. A direct
             // binding with no action, because AutoSideWatcher observes the preference and re-fits on its own. The

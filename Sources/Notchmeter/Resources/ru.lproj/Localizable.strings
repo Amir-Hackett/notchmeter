@@ -272,7 +272,7 @@
 "another user is logged in" = "вошёл другой пользователь";
 "auto" = "авто";
 "Auto" = "Авто";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "«Авто» измеряет, докуда доходят заголовки меню активного приложения: показатели по обе стороны, пока меню не доходят до левых показателей, и справа от выреза, если бы они их перекрыли. Измерение происходит, когда приложение выходит на передний план, и запоминается для каждого приложения.";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "«Авто» измеряет свободное место с обоих концов строки меню: слева — заголовки меню активного приложения, справа — значки состояния. Показатели остаются по обе стороны выреза, пока на каждой стороне помещается хотя бы один; когда одна сторона заполняется, один показатель переходит на другую, и только если на стороне совсем нет места, все показатели собираются с одной. Измерение происходит, когда приложение выходит на передний план, и запоминается для каждого приложения.";
 "backup at %@" = "резервная копия: %@";
 "Bars" = "Полосы";
 "Beside the notch" = "Рядом с вырезом";

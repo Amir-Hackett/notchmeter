@@ -5,7 +5,8 @@ import Testing
 
 /// Auto's rule, without a menu bar. The strip has to fit a gap squeezed from both ends: menu titles growing right
 /// from the left, status items growing left from the right. When a whole side is free it uses both sides of the
-/// notch; when one end reaches in it moves to the other; when neither end leaves room it thins the figures, a
+/// notch; when one end reaches in it moves a readout across, and the whole strip once that end holds none; when
+/// neither end leaves room it thins the figures, a
 /// level at a time, and then the tools the user put last — or, told to keep the numbers, the tools first — before
 /// it will ever overlap. Nothing measured keeps the fixed side chosen before Auto, whole.
 @Suite struct AutoCompactFit {
@@ -155,7 +156,7 @@ import Testing
 
     /// An odd run cannot be halved, so one end carries the extra readout. It rests on the right — the left is
     /// where menu titles grow — and moves only when the right will not hold two, never because the left merely
-    /// measured a little wider.
+    /// measured a little wider. When it does move, it is the one readout that crosses, not the strip.
     @Test func anOddRunRestsWithItsExtraReadoutOnTheRight() {
         // The resting shape, with no menu bar to consult: one left, two right, at every odd size.
         #expect(CompactFit.splitLeadingCount(of: 3) == 1)
@@ -175,11 +176,17 @@ import Testing
         #expect(widerLeft.side == .split)
         #expect(widerLeft.splitLeading == 1, "a roomier left is not a reason to move a readout that already fits")
 
-        // Crowd the right until two rings no longer fit there — 60 pt of room against 72 pt of readouts.
+        // Crowd the right until two rings no longer fit there — 60 pt of room against 72 pt of readouts. One ring
+        // (42 pt) still does, so the extra readout crosses and the strip stays both sides of the notch.
         let crowdedRight = fit(menus: 400, statusItems: 924, tools: 3, style: .rings)
-        #expect(crowdedRight.side == .leading, "an end that cannot hold its half moves the strip, not a readout across the notch")
-        #expect(crowdedRight.splitLeading == nil, "a strip on one side of the notch has no split to record")
-        #expect(crowdedRight.dropped == 0, "moving aside comes before giving anything up")
+        #expect(crowdedRight == CompactFit(side: .split, style: .rings, toolCount: 3, dropped: 0, splitLeading: 2),
+                "an end that cannot hold its half gives up one readout to the other, not the whole strip")
+
+        // Crowd it until not even one ring fits — 30 pt — and only then does the strip leave the right altogether.
+        let closedRight = fit(menus: 400, statusItems: 894, tools: 3, style: .rings)
+        #expect(closedRight.side == .leading, "a side with no room for a single readout is left empty")
+        #expect(closedRight.splitLeading == nil, "a strip on one side of the notch has no split to record")
+        #expect(closedRight.dropped == 0, "moving aside comes before giving anything up")
 
         // A single side has no split to record.
         #expect(fit(menus: 900, statusItems: nil).splitLeading == nil)
@@ -291,7 +298,31 @@ import Testing
         #expect(reopened.compactFit.dropped == 0)
     }
 
-    @Test func aSplitIsAlwaysTheRestingOne() {
+    /// The order the uneven splits are tried in: the resting one, then the fewest readouts moved, and of two that
+    /// move as many, towards the roomier end. Neither half of an uneven split is ever empty.
+    @Test func unevenSplitsMoveTheFewestReadoutsTowardsTheRoomierEnd() {
+        #expect(CompactFit.splits(of: 1, roomier: .leading) == [0])
+        #expect(CompactFit.splits(of: 2, roomier: .leading) == [1])
+        #expect(CompactFit.splits(of: 3, roomier: .trailing) == [1, 2])
+        #expect(CompactFit.splits(of: 4, roomier: .leading) == [2, 3, 1])
+        #expect(CompactFit.splits(of: 4, roomier: .trailing) == [2, 1, 3])
+        #expect(CompactFit.splits(of: 5, roomier: .leading) == [2, 3, 1, 4])
+        #expect(CompactFit.splits(of: 5, roomier: .trailing) == [2, 1, 3, 4])
+    }
+
+    /// The bar this was written for, in the stand-in's widths: three readouts with both figures, the right-hand
+    /// gap a few points short of the two that rest there. The strip used to move whole to the left; now one
+    /// readout crosses and both sides of the notch stay in use, with every tool and every figure.
+    @Test func aRightThatMissesByAFewPointsCostsOneReadoutNotTheSide() {
+        // Status items at 990 leave 990 - 8 - 856 = 126 pt, against 132 for two full readouts and 72 for one.
+        #expect(fit(menus: 308, statusItems: 990, tools: 3, style: .ringsAndNumbers, keep: .numbers)
+                == CompactFit(side: .split, style: .ringsAndNumbers, toolCount: 3, dropped: 0, splitLeading: 2))
+        // And the mirror, four tools with the left short: 126 pt left holds one, and three go right.
+        #expect(fit(menus: 522, statusItems: 1400, tools: 4, style: .ringsAndNumbers)
+                == CompactFit(side: .split, style: .ringsAndNumbers, toolCount: 4, dropped: 0, splitLeading: 1))
+    }
+
+    @Test func aSplitIsUnevenOnlyWhenTheRestingOneDoesNotFit() {
         for menus in Self.edges {
             for statusItems in Self.edges {
                 for tools in 1 ... 5 {
@@ -300,8 +331,17 @@ import Testing
                             let fit = fit(menus: menus, statusItems: statusItems, tools: tools, style: style, keep: keep)
                             guard let leading = fit.splitLeading else { continue }
                             #expect(fit.side == .split, "only a strip drawn both sides of the notch records how it was divided")
-                            #expect(leading == CompactFit.splitLeadingCount(of: fit.toolCount),
-                                    "a measured gap decides how much of the strip is drawn, never which side a readout is drawn on")
+                            let resting = CompactFit.splitLeadingCount(of: fit.toolCount)
+                            guard leading != resting else { continue }
+                            #expect(leading > 0 && leading < fit.toolCount, "an uneven split keeps a readout on each side")
+                            var rested = fit
+                            rested.splitLeading = resting
+                            let leadingRoom = menus.map { Self.notch.minX - CompactFit.clearance - $0 } ?? .greatestFiniteMagnitude
+                            let trailingRoom = statusItems.map { $0 - CompactFit.clearance - Self.notch.maxX } ?? .greatestFiniteMagnitude
+                            let halves = rested.halves(visible: tools)
+                            let holds = (halves.leading.isEmpty || Self.width(halves.leading) <= leadingRoom)
+                                && (halves.trailing.isEmpty || Self.width(halves.trailing) <= trailingRoom)
+                            #expect(!holds, "a readout crosses the notch only when the resting split would overlap")
                         }
                     }
                 }

@@ -123,11 +123,11 @@ private final class StubFrontmostApp: NSRunningApplication {
 
         watcher.statusItemsChanged(showingOwnIcon: true)
         await watcher.placingPass?.value
-        // At 954 the right-hand gap is 93 pt, which no longer holds the 132 the resting split asks of it, so the
-        // strip moves whole to the left rather than sending a readout across the notch.
+        // At 954 the right-hand gap is 93 pt, which no longer holds the 132 the resting split asks of it but does
+        // hold one readout (72), so one crosses the notch and the strip stays both sides of it.
         let settled = try #require(prefs.autoCompactFit)
-        #expect(settled.side == .leading, "the strip fits the bar it is actually in, own icon and all")
-        #expect(settled.splitLeading == nil)
-        #expect(settled.dropped == 0, "nothing is given up while a whole side still holds the run")
+        #expect(settled.side == .split, "the strip fits the bar it is actually in, own icon and all")
+        #expect(settled.splitLeading == 2)
+        #expect(settled.dropped == 0, "nothing is given up while the two sides still hold the run between them")
     }
 }

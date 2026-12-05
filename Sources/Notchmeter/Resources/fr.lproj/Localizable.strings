@@ -272,7 +272,7 @@
 "another user is logged in" = "un autre utilisateur est connecté";
 "auto" = "auto";
 "Auto" = "Auto";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "Auto mesure jusqu'où s'étendent les menus de l'app au premier plan : des deux côtés tant qu'ils s'arrêtent avant les indicateurs de gauche, à droite de l'encoche s'ils venaient à les chevaucher. Il mesure quand une app passe au premier plan et se souvient de chacune.";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "Auto mesure la place aux deux extrémités de la barre des menus : les menus de l'app au premier plan à gauche, les éléments d'état à droite. Il garde des indicateurs des deux côtés de l'encoche tant que chaque côté peut en accueillir un, en fait passer un de l'autre côté quand un côté se remplit, et n'utilise un seul côté que lorsque l'autre n'a plus de place. Il mesure quand une app passe au premier plan et se souvient de chacune.";
 "backup at %@" = "sauvegarde dans %@";
 "Bars" = "Barres";
 "Beside the notch" = "À côté de l'encoche";

@@ -255,7 +255,7 @@
 "Auto" = "自動";
 "another user is logged in" = "另一使用者已登入";
 "auto" = "自動";
-"Auto measures how far the frontmost app's menu titles reach: both sides while they end clear of the left-hand readouts, right of the notch while they would run into them. It measures when an app comes forward and remembers each app." = "「自動」會測量最前方 App 的選單標題延伸到哪裡：選單在左側讀數之前結束時用兩側，會撞上左側讀數時移到瀏海右側。它在 App 切換到前景時測量，並記住每個 App。";
+"Auto measures the room at both ends of the menu bar: the frontmost app's menu titles on the left, the status items on the right. It keeps readouts on both sides of the notch while each side has room for one, moves a readout across when one side fills up, and uses a single side only when the other has no room. It measures when an app comes forward and remembers each app." = "「自動」會測量選單列兩端的空間：左邊是最前方 App 的選單標題，右邊是狀態項目。只要兩側各放得下一個讀數，就保持在瀏海兩側；一側變窄時把一個讀數移到另一側，只有在一側完全沒有空間時才全部放在同一側。它在 App 切換到前景時測量，並記住每個 App。";
 "backup at %@" = "備份於 %@";
 "Bars" = "長條";
 "Beside the notch" = "瀏海旁";
