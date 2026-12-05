@@ -2,6 +2,12 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.36](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.36) — 2026-12-04
+
+### Cursor
+
+- **Cursor's editor stops showing Screen Reader Optimized once a turn ends.** With *Mirror Cursor's cards* on, Notchmeter asks Cursor for its accessibility tree to read its cards, and Cursor takes that for a screen reader. Notchmeter used to keep the tree from the first read until the switch was turned off, so the badge stayed in Cursor's status bar all day. It now hands the tree back when no Cursor chat is in a turn, and asks again when the next turn starts. The badge still shows during a turn; setting `editor.accessibilitySupport` to `off` in Cursor's settings keeps the editor as it was the whole time.
+
 ## [0.9.35](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.35) — 2026-12-04
 
 ### Notch
