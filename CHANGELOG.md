@@ -2,6 +2,13 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.35](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.35) — 2026-12-04
+
+### Notch
+
+- **Auto moves one readout across the notch before it gives up a side.** With *Readouts* set to *Auto*, a menu bar that left one side a few points short of its share sent every readout to the other side. A Focus icon appearing among the status items was enough: three readouts piled up left of the notch while the right had room for one. Auto now moves the fewest readouts across that will make the strip fit, and keeps at least one on each side. It moves the whole strip to one side only when the other has no room for a single readout, and gives up figures or assistants only after that.
+- **The glow under the notch is gone.** The light that bloomed under the notch for news, blue for a wait and white for a finish, and the faint blue that stayed while a session waited, are removed, along with *Glow under the notch for news* in Settings › Notifications. News in the notch is the words beside it and the VoiceOver announcement. With *Show news in the notch* off, nothing is announced: before, the glow's switch kept the announcement going on its own.
+
 ## [0.9.34](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.34) — 2026-12-01
 
 ### Cost
