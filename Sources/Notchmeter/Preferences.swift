@@ -958,12 +958,6 @@ final class Preferences {
     var notchNewsStyle: NotchNewsStyle {
         didSet { defaults.set(notchNewsStyle.rawValue, forKey: Keys.notchNewsStyle); report(Keys.notchNewsStyle, notchNewsStyle.rawValue, changed: notchNewsStyle != oldValue) }
     }
-    /// A soft light under the notch for the same news (NotchGlow): blue for a wait, white for a finish, fading after
-    /// a few seconds, with a faint blue kept while anything still waits. Separate from `notchNews` because the two
-    /// cost different things: the words cover the menu bar for four seconds, the light covers nothing.
-    var notchGlow: Bool {
-        didSet { defaults.set(notchGlow, forKey: Keys.notchGlow); report(Keys.notchGlow, notchGlow, changed: notchGlow != oldValue) }
-    }
     /// Every notification sound at once: off, nothing plays whatever the six rows below it say.
     var notificationSound: Bool {
         didSet { defaults.set(notificationSound, forKey: Keys.notificationSound); report(Keys.notificationSound, notificationSound, changed: notificationSound != oldValue) }
@@ -1472,7 +1466,6 @@ final class Preferences {
         static let notchNews = "notchNews"
         static let notchNewsStyle = "notchNewsStyle"
         static let newsScroll = "newsScroll"
-        static let notchGlow = "notchGlow"
         static let notificationSound = "notificationSound"
         /// The limit category's sound. The name is from before the category was widened from pace crossings to
         /// every limit notice, kept so the choice made under it is simply still there.
@@ -1650,7 +1643,6 @@ final class Preferences {
         notchNews = defaults.object(forKey: Keys.notchNews) as? Bool ?? true
         notchNewsStyle = NotchNewsStyle(rawValue: defaults.string(forKey: Keys.notchNewsStyle) ?? "") ?? .full
         newsScroll = defaults.object(forKey: Keys.newsScroll) as? Bool
-        notchGlow = defaults.object(forKey: Keys.notchGlow) as? Bool ?? true
         notificationSound = defaults.object(forKey: Keys.notificationSound) as? Bool ?? true
         let installedSounds = NotificationSound.systemSounds()
         let storedSounds = SoundCategory.allCases.map { ($0, Self.storedSound($0, defaults: defaults, installed: installedSounds)) }

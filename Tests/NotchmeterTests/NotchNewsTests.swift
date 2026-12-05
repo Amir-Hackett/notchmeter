@@ -5,8 +5,8 @@ import Testing
 @testable import Notchmeter
 
 /// The news the collapsed notch announces: which hook messages make any, what reason they carry, when a second
-/// one is worth showing, what the peek says while the screen is shared, where its words go across the notch, and
-/// what the glow under it is doing. All of it is pure, so it is pinned without a menu bar or a window.
+/// one is worth showing, what the peek says while the screen is shared, and where its words go across the notch.
+/// All of it is pure, so it is pinned without a menu bar or a window.
 @Suite struct NotchNewsRules {
     init() { Localization.use(language: "en") }
 
@@ -252,28 +252,6 @@ import Testing
                 "While the screen is shared no name at all, title or folder.")
     }
 
-    // MARK: - The glow
-
-    @Test func aWaitBloomsBlueThenSettlesToAnEmberWhileItStands() {
-        let wait = news(.approval, ago: 1)
-        #expect(NotchGlow.state(news: wait, waiting: true, enabled: true, now: t0) == .bloom(.calm))
-        let stale = news(.approval, ago: NotchGlow.bloomFor)
-        #expect(NotchGlow.state(news: stale, waiting: true, enabled: true, now: t0) == .ember)
-        #expect(NotchGlow.state(news: stale, waiting: false, enabled: true, now: t0) == nil, "Answered: the light goes.")
-    }
-
-    @Test func aFinishBloomsSoftAndGoes() {
-        #expect(NotchGlow.state(news: news(.finished, ago: 2), waiting: false, enabled: true, now: t0) == .bloom(.soft))
-        #expect(NotchGlow.state(news: news(.finished, ago: 3), waiting: false, enabled: true, now: t0) == nil)
-    }
-
-    @Test func switchedOffThereIsNoLight() {
-        #expect(NotchGlow.state(news: news(.approval), waiting: true, enabled: false, now: t0) == nil)
-        #expect(NotchGlow.name(nil) == "none")
-        #expect(NotchGlow.name(.bloom(.calm)) == "bloom-calm")
-        #expect(NotchGlow.name(.ember) == "ember")
-    }
-
     // MARK: - The symbol in the rings
 
     /// Since 0.9.10 the symbol sits in the middle of the rings whatever their count: the owner saw one symbol in its
@@ -401,19 +379,18 @@ import Testing
     }
 }
 
-/// `UsageStore.announce`: which of the peek, the glow and the VoiceOver line a piece of news gets, by the settings
+/// `UsageStore.announce`: which of the peek and the VoiceOver line a piece of news gets, by the settings
 /// and by what the panel is already doing.
 @MainActor @Suite(.serialized) struct NotchNewsAnnouncing {
     init() { Localization.use(language: "en") }
 
     static let suite = "NotchmeterTests.notchNewsAnnounce"
 
-    func makeStore(news: Bool = true, glow: Bool = true, canPeek: Bool = true) -> (UsageStore, Box) {
+    func makeStore(news: Bool = true, canPeek: Bool = true) -> (UsageStore, Box) {
         let defaults = UserDefaults(suiteName: Self.suite)!
         defaults.removePersistentDomain(forName: Self.suite)
         let prefs = Preferences(defaults: defaults)
         prefs.notchNews = news
-        prefs.notchGlow = glow
         let now = Date()
         let store = UsageStore(prefs: prefs, providers: DemoFixtures.readings(now: now).map { FixtureProvider(reading: $0) },
                                cache: ReadingCache(defaults: defaults), defaults: defaults, drainLog: nil, reportFile: nil)
@@ -429,11 +406,10 @@ import Testing
         NotchNews(reason: reason, sessionID: session, tool: .claude, project: "notchmeter", at: Date())
     }
 
-    @Test func newsGetsThePeekTheGlowAndTheAnnouncement() {
+    @Test func newsGetsThePeekAndTheAnnouncement() {
         let (store, box) = makeStore()
         store.announce(news())
         #expect(store.peek?.sessionID == "a")
-        #expect(store.glowNews?.sessionID == "a")
         #expect(box.spoken.count == 1)
         store.endPeek()
     }
@@ -455,7 +431,6 @@ import Testing
         #expect(store.attentionNotice?.session.title == nil, "the open notice's own copy of the session goes too")
         #expect(store.attentionNotice?.session.sessionName == nil)
         #expect(store.peek?.title == nil)
-        #expect(store.glowNews?.title == nil)
         #expect(store.latestNews?.title == nil)
         store.prefs.sessionTitles = false
         #expect(store.peekTitle(titled) == nil)
@@ -478,12 +453,11 @@ import Testing
         #expect(!store.peekFading)
     }
 
-    @Test func aPanelOpenedOnARequestTakesThePeekButNotTheGlowOrTheAnnouncement() {
+    @Test func aPanelOpenedOnARequestTakesThePeekButNotTheAnnouncement() {
         let (store, box) = makeStore()
         store.panelOpenedForPrompt = true
         store.announce(news())
         #expect(store.peek == nil)
-        #expect(store.glowNews != nil)
         #expect(box.spoken.count == 1)
     }
 
@@ -496,7 +470,6 @@ import Testing
         store.attentionNotice = AttentionNotice(session: session, event: .waiting(blocking: true))
         store.announce(news())
         #expect(store.peek == nil)
-        #expect(store.glowNews != nil)
         #expect(box.spoken.count == 1)
     }
 
@@ -504,16 +477,7 @@ import Testing
         let (store, box) = makeStore(canPeek: false)
         store.announce(news())
         #expect(store.peek == nil)
-        #expect(store.glowNews != nil, "The glow is lit whether or not a strip can draw the words.")
-        #expect(box.spoken.count == 1)
-    }
-
-    @Test func withThePeekOffOnlyTheGlowAndTheAnnouncementGo() {
-        let (store, box) = makeStore(news: false)
-        store.announce(news())
-        #expect(store.peek == nil)
-        #expect(store.glowNews != nil)
-        #expect(box.spoken.count == 1)
+        #expect(box.spoken.count == 1, "The announcement goes whether or not a strip can draw the words.")
     }
 
     // MARK: Settings' Test in the notch
@@ -522,7 +486,6 @@ import Testing
         let (store, box) = makeStore()
         #expect(store.testNotchNews() == "Shown beside the notch.")
         #expect(store.peek?.reason == .finished)
-        #expect(store.glowNews == store.peek)
         #expect(box.spoken.count == 1, "VoiceOver hears the test as it hears real news")
         store.endPeek()
     }
@@ -541,24 +504,22 @@ import Testing
 
     @Test func theNotchTestSaysWhyItShowedNoWords() {
         let (store, _) = makeStore(canPeek: false)
-        #expect(store.testNotchNews() == "Glowing under the notch. The words need the notch closed and on screen.")
+        #expect(store.testNotchNews().hasPrefix("The notch can't show it right now"))
         #expect(store.peek == nil)
-        let (bare, _) = makeStore(glow: false, canPeek: false)
-        #expect(bare.testNotchNews().hasPrefix("The notch can't show it right now"))
-        let (off, box) = makeStore(news: false, glow: false)
-        #expect(off.testNotchNews() == "Show news in the notch and Glow under the notch for news are both off.")
+        let (off, box) = makeStore(news: false)
+        #expect(off.testNotchNews() == "Show news in the notch is off.")
         #expect(box.spoken.isEmpty)
     }
 
-    @Test func withBothOffNothingIsAnnounced() {
-        let (store, box) = makeStore(news: false, glow: false)
+    @Test func switchedOffNothingIsAnnounced() {
+        let (store, box) = makeStore(news: false)
         store.announce(news())
         #expect(store.peek == nil)
-        #expect(store.glowNews == nil)
+        #expect(store.latestNews == nil)
         #expect(box.spoken.isEmpty)
     }
 
-    @Test func aRepeatIsDroppedWholeGlowAndAnnouncementWithIt() {
+    @Test func aRepeatIsDroppedWholeAnnouncementWithIt() {
         let (store, box) = makeStore()
         store.announce(news())
         store.endPeek()
@@ -567,17 +528,16 @@ import Testing
         #expect(box.spoken.count == 1)
         store.announce(news(session: "b"))
         #expect(store.peek?.sessionID == "b")
-        #expect(store.glowNews?.sessionID == "b")
         #expect(box.spoken.count == 2)
         store.endPeek()
     }
 
-    @Test func aFinishDroppedUnderAWaitDropsItsGlowAndAnnouncementToo() {
+    @Test func aFinishDroppedUnderAWaitDropsItsAnnouncementToo() {
         let (store, box) = makeStore()
         store.announce(news(.approval, session: "b"))
         store.announce(news(.finished))
         #expect(store.peek?.reason == .approval)
-        #expect(store.glowNews?.reason == .approval)
+        #expect(store.latestNews?.reason == .approval)
         #expect(box.spoken.count == 1)
         store.endPeek()
     }

@@ -699,9 +699,8 @@
 "Tells you what to do, not just how much." = "Vous dit quoi faire, pas seulement combien.";
 "Test notification" = "Notification de test";
 "Test in the notch" = "Tester dans l'encoche";
-"Show news in the notch and Glow under the notch for news are both off." = "« Afficher les nouvelles dans l'encoche » et « Lueur sous l'encoche pour les nouvelles » sont tous deux désactivés.";
+"Show news in the notch is off." = "« Afficher les nouvelles dans l'encoche » est désactivé.";
 "Shown beside the notch." = "Affiché à côté de l'encoche.";
-"Glowing under the notch. The words need the notch closed and on screen." = "La lueur est sous l'encoche. Le texte demande une encoche fermée et visible.";
 "The notch can't show it right now: it is open, hidden by a full-screen app, or busy with a waiting session." = "L’encoche ne peut pas l’afficher pour l’instant : elle est ouverte, masquée par une app en plein écran ou occupée par une session en attente.";
 "Text" = "Texte";
 "The %1$@ is close to pace: ~%2$ld%% left at reset." = "Le %1$@ est à la limite du rythme : ~%2$ld %% restant à la réinitialisation.";
@@ -941,7 +940,7 @@
 "Completed" = "Terminée";
 "The first line of each prompt, at most 96 characters, and the text of Claude Code's task list, which the hook sends and only the running app keeps. Off, the app drops both before they are held anywhere: the row shows the project instead, and the task list only its count. Both are hidden while the screen is shared whatever this says." = "La première ligne de chaque prompt, 96 caractères au plus, et le texte de la liste de tâches de Claude Code, que le hook envoie et que seule l'app en cours conserve. Désactivé, l'app écarte les deux avant de les stocker : la ligne affiche le projet à la place, et la liste de tâches seulement son décompte. Les deux sont masqués pendant le partage d'écran, quel que soit ce réglage.";
 
-/* News in the collapsed notch: the peek beside it, the glow under it, and symbols in the rings (NotchNews, NotchNewsViews, SettingsWindow) */
+/* News in the collapsed notch: the peek beside it and symbols in the rings (NotchNews, NotchNewsViews, SettingsWindow) */
 "Needs approval" = "Approbation requise";
 "Finished" = "Terminé";
 "Opens the panel on this session" = "Ouvre le panneau sur cette session";
@@ -957,8 +956,6 @@
 "Full: the assistant's name" = "Complet : le nom de l'assistant";
 "Compact: its symbol" = "Compact : son symbole";
 "Full names the assistant and what happened, \"Claude Code finished\". Compact shows only the assistant's symbol and the reason's, which leaves more of the line to the session." = "Complet nomme l'assistant et ce qui s'est passé, « Claude Code a terminé ». Compact n'affiche que le symbole de l'assistant et celui de la raison, ce qui laisse plus de la ligne à la session.";
-"Glow under the notch for news" = "Lueur sous l'encoche pour les nouvelles";
-"A light under the notch for the same news: blue for a wait, white for a finish, fading after three seconds; a faint blue stays while a session still waits. Under Reduce Motion it is a still tint." = "Une lumière sous l'encoche pour les mêmes nouvelles : bleue pour une attente, blanche pour une fin, qui s'estompe après trois secondes ; un bleu léger reste tant qu'une session attend. Avec Réduire les animations, c'est une teinte fixe.";
 
 "The rings beside the notch" = "Les anneaux à côté de l'encoche";
 "Each assistant has a nest of rings in its own colour: the outer ring is its main limit, the rings inside it are its other windows, and each arc fills as that window is used. A dashed ring has nothing to read yet. Hover the rings to open the panel." = "Chaque assistant a un nid d'anneaux à sa couleur : l'anneau extérieur est sa limite principale, ceux à l'intérieur sont ses autres fenêtres, et chaque arc se remplit à mesure que la fenêtre est utilisée. Un anneau en pointillés n'a encore rien à lire. Survolez les anneaux pour ouvrir le panneau.";

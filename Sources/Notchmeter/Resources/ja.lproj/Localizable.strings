@@ -682,9 +682,8 @@
 "Tells you what to do, not just how much." = "使用量だけでなく、何をすべきかも伝えます。";
 "Test notification" = "テスト通知";
 "Test in the notch" = "ノッチでテスト";
-"Show news in the notch and Glow under the notch for news are both off." = "「ノッチにお知らせを表示」と「お知らせのときにノッチの下を光らせる」がどちらもオフです。";
+"Show news in the notch is off." = "「ノッチにお知らせを表示」がオフです。";
 "Shown beside the notch." = "ノッチの横に表示しました。";
-"Glowing under the notch. The words need the notch closed and on screen." = "ノッチの下が光っています。文字の表示には、ノッチが閉じていて画面に出ている必要があります。";
 "The notch can't show it right now: it is open, hidden by a full-screen app, or busy with a waiting session." = "ノッチは今は表示できません。開いているか、フルスクリーンのアプリに隠れているか、待機中のセッションを表示中です。";
 "Text" = "テキスト";
 "The %1$@ is close to pace: ~%2$ld%% left at reset." = "%1$@はペースに近づいています: リセット時に約 %2$ld%% 残る見込み。";
@@ -924,7 +923,7 @@
 "Completed" = "完了済み";
 "The first line of each prompt, at most 96 characters, and the text of Claude Code's task list, which the hook sends and only the running app keeps. Off, the app drops both before they are held anywhere: the row shows the project instead, and the task list only its count. Both are hidden while the screen is shared whatever this says." = "各プロンプトの 1 行目（最大 96 文字）と Claude Code のタスクリストのテキストで、フックが送信し、実行中のアプリだけが保持します。オフにすると、アプリはどちらもどこにも保持する前に破棄し、行にはプロジェクトが、タスクリストには件数だけが表示されます。この設定にかかわらず、画面共有中はどちらも隠します。";
 
-/* News in the collapsed notch: the peek beside it, the glow under it, and symbols in the rings (NotchNews, NotchNewsViews, SettingsWindow) */
+/* News in the collapsed notch: the peek beside it and symbols in the rings (NotchNews, NotchNewsViews, SettingsWindow) */
 "Needs approval" = "承認が必要";
 "Finished" = "完了";
 "Opens the panel on this session" = "このセッションでパネルを開きます";
@@ -940,8 +939,6 @@
 "Full: the assistant's name" = "フル：アシスタント名";
 "Compact: its symbol" = "コンパクト：シンボルのみ";
 "Full names the assistant and what happened, \"Claude Code finished\". Compact shows only the assistant's symbol and the reason's, which leaves more of the line to the session." = "フルはアシスタントと起きたことを「Claude Code が完了」のように表示します。コンパクトはアシスタントと理由のシンボルだけを表示し、そのぶん行の多くをセッションに使います。";
-"Glow under the notch for news" = "お知らせのときにノッチの下を光らせる";
-"A light under the notch for the same news: blue for a wait, white for a finish, fading after three seconds; a faint blue stays while a session still waits. Under Reduce Motion it is a still tint." = "同じお知らせのためにノッチの下に光を灯します。待機は青、完了は白で、3秒後に消えます。セッションが待っている間は淡い青が残ります。「視差効果を減らす」がオンのときは動かない色になります。";
 
 "The rings beside the notch" = "ノッチ横のリング";
 "Each assistant has a nest of rings in its own colour: the outer ring is its main limit, the rings inside it are its other windows, and each arc fills as that window is used. A dashed ring has nothing to read yet. Hover the rings to open the panel." = "アシスタントごとに固有の色のリングが重なっています。外側のリングがメインの上限、内側のリングがその他のウインドウで、ウインドウを使うにつれて各弧が満ちていきます。破線のリングはまだ読み取るものがありません。リングにポインタを置くとパネルが開きます。";

@@ -1091,8 +1091,6 @@ struct SettingsView: View {
                 Toggle(L("Scroll long names"), isOn: Binding(get: { prefs.scrollsLongNames }, set: { prefs.newsScroll = $0 }))
                     .help(L("When a session's name is longer than the room beside the notch, it scrolls through once so you can read all of it, and the news stays up to seven seconds to make the time. Off, a long name ends in an ellipsis. This is separate from Reduce animations."))
             }
-            Toggle(L("Glow under the notch for news"), isOn: Binding(get: { prefs.notchGlow }, set: { prefs.notchGlow = $0 }))
-                .help(L("A light under the notch for the same news: blue for a wait, white for a finish, fading after three seconds; a faint blue stays while a session still waits. Under Reduce Motion it is a still tint."))
             Picker(L("When an assistant waits for you, or a turn finishes"), selection: Binding(get: { prefs.sessionAttention }, set: { prefs.sessionAttention = $0 })) {
                 ForEach(SessionAttention.allCases, id: \.self) { Text($0.title).tag($0) }
             }
@@ -1112,7 +1110,7 @@ struct SettingsView: View {
                     Text(notificationMessage).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            // The notch's own news (the peek and the glow) goes nowhere near Notification Center, so the button above
+            // The notch's own news (the peek) goes nowhere near Notification Center, so the button above
             // says nothing about it: this one sends a sample finish through the same path a hook's news takes.
             HStack {
                 Button(L("Test in the notch")) {

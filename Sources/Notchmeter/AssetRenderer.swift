@@ -33,6 +33,8 @@ enum AssetRenderer {
     /// A 14-inch MacBook Pro's notch. DynamicNotchKit rounds the compact shape 6 pt at the top and 14 at the
     /// bottom, the open panel 15 and 20, keeps 8 pt beside the rings and 15 pt around the content.
     static let notch = CGSize(width: 185, height: 32)
+    /// The desktop left around the strip in a picture of the notch's news: either side of it, and under it.
+    static let newsMargin = CGSize(width: 40, height: 12)
     static let compactRadii = (top: CGFloat(6), bottom: CGFloat(14))
     static let expandedRadii = (top: CGFloat(15), bottom: CGFloat(20))
     static let ringInset: CGFloat = 8
@@ -177,9 +179,9 @@ enum AssetRenderer {
                       png: directory.appendingPathComponent("hook-events-detailed.png"))
             eventsPrefs.panelMode = .simple
             events.seed(news: DemoFixtures.news(in: events, moment: .hookEvents, now: now))
-            let peek = try Stage(store: events, prefs: eventsPrefs, actions: actions, drawsGlow: true)
-            try write(peek.image(.compact, canvas: CGSize(width: peek.compactExtent + 2 * NotchGlowView.spread + 80,
-                                                          height: notch.height + NotchGlowView.depth + 8), pixelScale: scale),
+            let peek = try Stage(store: events, prefs: eventsPrefs, actions: actions)
+            try write(peek.image(.compact, canvas: CGSize(width: peek.compactExtent + 2 * newsMargin.width,
+                                                          height: notch.height + newsMargin.height), pixelScale: scale),
                       png: directory.appendingPathComponent("hook-events-peek.png"))
             let (form, formPrefs) = DemoFixtures.store(now: now, moment: .elicitation)
             form.panelOpenedForPrompt = true
@@ -493,14 +495,13 @@ enum AssetRenderer {
             }
             try write(hover, gif: directory.appendingPathComponent("01-hover.gif"))
 
-            // The news across the notch (0.9.9 to 0.9.11), animated: a wait and a finish, each with its glow, then a
+            // The news across the notch (0.9.9 to 0.9.11), animated: a wait and a finish, then a
             // long session title scrolling through. The same loops the site shows, each frame captioned like the rest.
             let newsCaption = L("News across the notch: who needs you, and why.")
             var news: [Frame] = []
             let titled = "Move the cost scanner off the main actor and cache each transcript's totals by size and date"
-            // Cut to the strip and a little of its glow: the loops' own margins (the glow's spread and 40 points a
-            // side) would leave the strip two thirds of the frame's width and its words too small to read.
-            let inset = Int((NotchGlowView.spread + 24) * scale)
+            // Cut closer to the strip: the loops' own margins (newsMargin) would leave its words too small to read.
+            let inset = Int(24 * scale)
             // Started on the wait's news rather than the plain strip: Product Hunt's carousel shows a GIF's first
             // frame and does not play it, and a card of the plain strip says nothing about news. The loop's frames are
             // the still and its six crossfade frames in turn, so the wait's still is the eighth.
@@ -880,11 +881,10 @@ enum AssetRenderer {
     }
 
     /// The collapsed notch announcing news (NotchNews), four rows: a permission prompt just raised, with its words
-    /// across the notch and the blue bloom under it; a long turn just finished, with the white one, the same finish
+    /// across the notch; a long turn just finished; the same finish
     /// in Compact (NotchNewsStyle), its symbols alone left of the notch; and the plain strip with the assistants'
     /// symbols in their rings (Preferences.ringSymbols). Each row is its own store, the news seeded as `announce`
-    /// would have raised it for the fixture's last hook event, and the glow drawn from the real view the glow
-    /// window hosts. The words keep to a 14-inch display's window (NotchPeek.builtIn), as they would on one.
+    /// would have raised it for the fixture's last hook event. The words keep to a 14-inch display's window (NotchPeek.builtIn), as they would on one.
     @MainActor
     static func notchNews(now: Date, actions: NotchActions) throws -> CGImage {
         var stages: [Stage] = []
@@ -892,13 +892,13 @@ enum AssetRenderer {
             let (store, prefs) = DemoFixtures.store(now: now, moment: moment)
             prefs.notchNewsStyle = style
             store.seed(news: DemoFixtures.news(in: store, moment: moment, now: now))
-            stages.append(try Stage(store: store, prefs: prefs, actions: actions, drawsGlow: true))
+            stages.append(try Stage(store: store, prefs: prefs, actions: actions))
         }
         let (plain, plainPrefs) = DemoFixtures.store(now: now, moment: .justFinished)
         plainPrefs.ringSymbols = true
         stages.append(try Stage(store: plain, prefs: plainPrefs, actions: actions))
-        let width = (stages.map(\.compactExtent).max() ?? 0) + 2 * NotchGlowView.spread + 80
-        let row = CGSize(width: width, height: notch.height + NotchGlowView.depth + 8)
+        let width = (stages.map(\.compactExtent).max() ?? 0) + 2 * newsMargin.width
+        let row = CGSize(width: width, height: notch.height + newsMargin.height)
         let gap: CGFloat = 14
         let rows = try stages.map { try $0.image(.compact, canvas: row, pixelScale: scale) }
         let canvas = CGSize(width: width, height: CGFloat(rows.count) * row.height + CGFloat(rows.count - 1) * gap)
@@ -911,23 +911,22 @@ enum AssetRenderer {
     }
 
     /// The collapsed notch announcing news, as the loop the site shows (`notch-news.gif`): the strip with the
-    /// assistants' symbols in their rings, a permission prompt's news across the notch with the blue bloom under it,
-    /// the strip again, and a long turn's finish with the white one. Each still is one frame held for its own time and
-    /// only the crossfades between them take many, so the file stays small. The bloom is drawn at its brightest
-    /// throughout, the still `--render-assets` draws of it, where the app fades it after three seconds.
+    /// assistants' symbols in their rings, a permission prompt's news across the notch,
+    /// the strip again, and a long turn's finish. Each still is one frame held for its own time and
+    /// only the crossfades between them take many, so the file stays small.
     @MainActor
     static func notchNewsLoop(now: Date, actions: NotchActions) throws -> [Frame] {
         func stage(_ moment: DemoFixtures.Moment, news: Bool) throws -> Stage {
             let (store, prefs) = DemoFixtures.store(now: now, moment: moment)
             prefs.ringSymbols = true
             if news { store.seed(news: DemoFixtures.news(in: store, moment: moment, now: now)) }
-            return try Stage(store: store, prefs: prefs, actions: actions, drawsGlow: news)
+            return try Stage(store: store, prefs: prefs, actions: actions)
         }
         let plain = try plainStrip(now: now, actions: actions)
         let stills = [plain, try stage(.waiting, news: true), plain, try stage(.justFinished, news: true)]
         let holds: [Double] = [1.4, 2.8, 1.2, 2.8]
-        let row = CGSize(width: (stills.map(\.compactExtent).max() ?? 0) + 2 * NotchGlowView.spread + 80,
-                         height: notch.height + NotchGlowView.depth + 8)
+        let row = CGSize(width: (stills.map(\.compactExtent).max() ?? 0) + 2 * newsMargin.width,
+                         height: notch.height + newsMargin.height)
         let images = try stills.map { stage in
             let image = try stage.image(.compact, canvas: row, pixelScale: scale)
             return try bitmap(row, pixelScale: scale) { ctx in
@@ -996,7 +995,7 @@ enum AssetRenderer {
         func still(_ elapsed: TimeInterval) throws -> CGImage {
             marqueeElapsed = elapsed
             defer { marqueeElapsed = 0 }
-            let stage = try Stage(store: store, prefs: prefs, actions: actions, drawsGlow: true)
+            let stage = try Stage(store: store, prefs: prefs, actions: actions)
             let image = try stage.image(.compact, canvas: row, pixelScale: scale)
             return try bitmap(row, pixelScale: scale) { ctx in
                 wallpaper(in: ctx, canvas: row)
@@ -1017,14 +1016,13 @@ enum AssetRenderer {
     }
 
     /// The collapsed notch announcing a Claude Cowork task's finish (DemoFixtures.coworkNews): the task's title
-    /// beside the notch, the finish on the other side, and the white bloom under it, drawn as `notchNews` draws its
-    /// rows.
+    /// beside the notch, and the finish on the other side, drawn as `notchNews` draws its rows.
     @MainActor
     static func coworkNews(now: Date, actions: NotchActions) throws -> CGImage {
         let (store, prefs) = DemoFixtures.store(now: now, moment: .working, cowork: true)
         store.seed(news: DemoFixtures.coworkNews(in: store, now: now))
-        let stage = try Stage(store: store, prefs: prefs, actions: actions, drawsGlow: true)
-        let row = CGSize(width: stage.compactExtent + 2 * NotchGlowView.spread + 80, height: notch.height + NotchGlowView.depth + 8)
+        let stage = try Stage(store: store, prefs: prefs, actions: actions)
+        let row = CGSize(width: stage.compactExtent + 2 * newsMargin.width, height: notch.height + newsMargin.height)
         let image = try stage.image(.compact, canvas: row, pixelScale: scale)
         return try bitmap(row, pixelScale: scale) { ctx in
             wallpaper(in: ctx, canvas: row)
@@ -1528,9 +1526,6 @@ enum AssetRenderer {
         let content: Snapshot
         let leading: Snapshot
         let trailing: Snapshot
-        /// The light under the collapsed shape (NotchGlow), when the stage was asked to draw it and there is one.
-        /// Off for the README's pictures, which are of the readouts and not of a moment's news.
-        let glow: Snapshot?
         /// What the panel is drawn over.
         var wallpaper: Wallpaper = .dark
         /// The black laid over the desktop under a translucent panel (PanelMaterial.tint), as the notch window lays
@@ -1540,7 +1535,7 @@ enum AssetRenderer {
         var tint: Double?
 
         @MainActor
-        init(store: UsageStore, prefs: Preferences, actions: NotchActions, drawsGlow: Bool = false, wallpaper: Wallpaper = .dark) throws {
+        init(store: UsageStore, prefs: Preferences, actions: NotchActions, wallpaper: Wallpaper = .dark) throws {
             self.wallpaper = wallpaper
             let look = PanelLook.current(prefs, edgeCard: false)
             tint = look.theme == .black && look.material.translucent ? look.material.tint : nil
@@ -1550,16 +1545,6 @@ enum AssetRenderer {
                                    what: "the leading rings", allowEmpty: true)
             trailing = try snapshot(NotchCompactView(store: store, side: .trailing).environment(\.marqueeElapsed, AssetRenderer.marqueeElapsed),
                                     what: "the trailing rings", allowEmpty: true)
-            let waiting = !store.awaitingInput.filter(store.isShown).isEmpty
-            if drawsGlow, let state = NotchGlow.state(news: store.glowNews, waiting: waiting, enabled: prefs.notchGlow, now: store.glowNews?.at ?? Date()) {
-                let model = NotchGlowModel()
-                model.state = state
-                model.width = leading.size.width + trailing.size.width + notch.width + 2 * ringInset + 2 * compactRadii.top
-                glow = try snapshot(NotchGlowView(model: model).frame(width: model.width + 2 * NotchGlowView.spread, height: NotchGlowView.depth),
-                                    what: "the glow")
-            } else {
-                glow = nil
-            }
         }
 
         var panelSize: CGSize {
@@ -1647,11 +1632,6 @@ enum AssetRenderer {
             ctx.addPath(notchPath(CGRect(x: centerX - notch.width / 2, y: 0, width: notch.width, height: notch.height), top: 0, bottom: 10))
             ctx.fillPath()
 
-            if let glow, pose.ringsAlpha > 0 {
-                // Under the shape, from its bottom edge down, as the glow window sits under the notch panel.
-                draw(glow.image, in: CGRect(x: centerX + compactOffset - glow.size.width / 2, y: notch.height, width: glow.size.width, height: glow.size.height),
-                     alpha: pose.ringsAlpha, into: ctx)
-            }
             let width = lerp(compactSize.width, panelSize.width, pose.shape)
             let height = lerp(compactSize.height, panelSize.height, pose.shape)
             let offset = lerp(compactOffset, 0, pose.shape)

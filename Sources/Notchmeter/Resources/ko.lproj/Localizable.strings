@@ -682,9 +682,8 @@
 "Tells you what to do, not just how much." = "얼마나 썼는지뿐 아니라 무엇을 해야 하는지 알려줍니다.";
 "Test notification" = "테스트 알림";
 "Test in the notch" = "노치에서 테스트";
-"Show news in the notch and Glow under the notch for news are both off." = "‘노치에 소식 표시’와 ‘소식이 있으면 노치 아래를 밝히기’가 모두 꺼져 있습니다.";
+"Show news in the notch is off." = "‘노치에 소식 표시’가 꺼져 있습니다.";
 "Shown beside the notch." = "노치 옆에 표시했습니다.";
-"Glowing under the notch. The words need the notch closed and on screen." = "노치 아래가 빛나고 있습니다. 글자는 노치가 닫혀 있고 화면에 보일 때 나타납니다.";
 "The notch can't show it right now: it is open, hidden by a full-screen app, or busy with a waiting session." = "지금은 노치에 표시할 수 없습니다. 노치가 열려 있거나, 전체 화면 앱에 가려져 있거나, 대기 중인 세션을 표시하고 있습니다.";
 "Text" = "텍스트";
 "The %1$@ is close to pace: ~%2$ld%% left at reset." = "%1$@이(가) 페이스에 근접: 초기화 시 약 %2$ld%% 남음.";
@@ -924,7 +923,7 @@
 "Completed" = "완료됨";
 "The first line of each prompt, at most 96 characters, and the text of Claude Code's task list, which the hook sends and only the running app keeps. Off, the app drops both before they are held anywhere: the row shows the project instead, and the task list only its count. Both are hidden while the screen is shared whatever this says." = "각 프롬프트의 첫 줄(최대 96자)과 Claude Code 작업 목록의 텍스트로, 훅이 보내고 실행 중인 앱만 보관합니다. 끄면 앱은 둘 다 어디에도 보관하기 전에 버리며, 행에는 프로젝트를, 작업 목록에는 개수만 표시합니다. 이 설정과 상관없이 화면을 공유하는 동안에는 둘 다 숨깁니다.";
 
-/* News in the collapsed notch: the peek beside it, the glow under it, and symbols in the rings (NotchNews, NotchNewsViews, SettingsWindow) */
+/* News in the collapsed notch: the peek beside it and symbols in the rings (NotchNews, NotchNewsViews, SettingsWindow) */
 "Needs approval" = "승인 필요";
 "Finished" = "완료";
 "Opens the panel on this session" = "이 세션에서 패널을 엽니다";
@@ -940,8 +939,6 @@
 "Full: the assistant's name" = "전체: 어시스턴트 이름";
 "Compact: its symbol" = "간결: 기호만";
 "Full names the assistant and what happened, \"Claude Code finished\". Compact shows only the assistant's symbol and the reason's, which leaves more of the line to the session." = "전체는 \"Claude Code 완료\"처럼 어시스턴트와 일어난 일을 표시합니다. 간결은 어시스턴트와 이유의 기호만 표시해 줄의 더 많은 부분을 세션에 남깁니다.";
-"Glow under the notch for news" = "소식이 있으면 노치 아래를 밝히기";
-"A light under the notch for the same news: blue for a wait, white for a finish, fading after three seconds; a faint blue stays while a session still waits. Under Reduce Motion it is a still tint." = "같은 소식을 위해 노치 아래에 빛을 켭니다. 기다림은 파란색, 완료는 흰색이며 3초 뒤에 사라집니다. 세션이 아직 기다리는 동안에는 옅은 파란색이 남습니다. 동작 줄이기가 켜져 있으면 움직이지 않는 색입니다.";
 
 "The rings beside the notch" = "노치 옆의 링";
 "Each assistant has a nest of rings in its own colour: the outer ring is its main limit, the rings inside it are its other windows, and each arc fills as that window is used. A dashed ring has nothing to read yet. Hover the rings to open the panel." = "어시스턴트마다 고유한 색의 링이 겹쳐 있습니다. 바깥 링은 주 한도, 안쪽 링은 다른 기간이며, 각 호는 해당 기간을 쓸수록 채워집니다. 점선 링은 아직 읽을 것이 없다는 뜻입니다. 링 위에 포인터를 올리면 패널이 열립니다.";
