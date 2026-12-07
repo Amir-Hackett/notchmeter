@@ -33,6 +33,7 @@
 "%1$@ is waiting in %2$@." = "%1$@ đang chờ trong %2$@.";
 "%1$@ last hour %2$@ · %3$@ its 30-day average" = "%1$@ giờ vừa qua %2$@ · gấp %3$@ trung bình 30 ngày của nó";
 "%1$@ of %2$@" = "%1$@ / %2$@";
+"%1$@ of %2$@ credits" = "%1$@ / %2$@ tín dụng";
 "%1$@ per 1%% of session today vs %2$@ 30-day median" = "Hôm nay %1$@ mỗi 1%% phiên, trung vị 30 ngày %2$@";
 "%1$@ today · %2$@ over 30 days · %3$@" = "Hôm nay %1$@ · 30 ngày %2$@ · %3$@";
 "%1$@ used %2$@" = "%1$@ đã dùng %2$@";

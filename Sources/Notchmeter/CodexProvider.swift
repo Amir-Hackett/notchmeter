@@ -161,7 +161,7 @@ actor CodexProvider: UsageProvider {
         // An Enterprise workspace (plan "ent26") can meter Codex by a dollar cap the admin sets instead of the
         // 5-hour and weekly windows: `rate_limit` is null and `spend_control.individual_limit` holds the figures.
         // Until 2026-12-07 that body failed the guard below and the card read "Codex reported no usage windows".
-        let spend = parseSpendControl(root["spend_control"] as? [String: Any])
+        let spend = parseSpendControl(root["spend_control"] as? [String: Any], reachedType: root["rate_limit_reached_type"] as? String)
         guard (windows + perModel + (spend.map { [$0] } ?? [])).contains(where: { $0.usedFraction != nil }) else {
             throw ProviderError.parse(L("Codex reported no usage windows"))
         }
@@ -187,26 +187,58 @@ actor CodexProvider: UsageProvider {
         return UsageReading(tool: .codex, windows: windows, plan: plan, fetchedAt: now, observedAt: nil)
     }
 
-    /// `spend_control.individual_limit`: the user's share of a workspace spend cap, with `limit`, `used` and
-    /// `remaining` as dollar strings ("50", "11.60…") beside a whole `used_percent`. nil when there is no cap or
-    /// it carries no figure. `reached` pins the ring full, since the percent is rounded and can read 99.
-    static func parseSpendControl(_ control: [String: Any]?) -> LimitWindow? {
-        guard let limit = control?["individual_limit"] as? [String: Any] else { return nil }
-        func dollars(_ value: Any?) -> Double? {
+    /// `rate_limit_reached_type` values that mean the workspace cap, not a rate window, has stopped Codex (codex-rs
+    /// `RateLimitReachedType`, read 2026-12-07).
+    static let workspaceLimitReachedTypes: Set<String> = [
+        "workspace_owner_credits_depleted", "workspace_member_credits_depleted",
+        "workspace_owner_usage_limit_reached", "workspace_member_usage_limit_reached",
+    ]
+
+    /// The backend's `spend_control`: `reached` beside `individual_limit`, the user's share of a workspace cap.
+    static func parseSpendControl(_ control: [String: Any]?, reachedType: String? = nil) -> LimitWindow? {
+        let reached = (control?["reached"] as? Bool) == true || reachedType.map(workspaceLimitReachedTypes.contains) == true
+        return spendLimitWindow(control?["individual_limit"] as? [String: Any], reached: reached, source: .vendorEndpoint)
+    }
+
+    /// One workspace cap as a window, from either shape Codex has for it (codex-rs, read 2026-12-07): the backend's
+    /// `SpendControlLimitDetails` (`limit`, `used`, `used_percent`, `reset_at`) or the rollout's
+    /// `SpendControlLimitSnapshot` (`limit`, `used`, `remaining_percent`, `resets_at`). `limit` and `used` are
+    /// decimal strings in `unit`, "usd" or "credit". The snapshot's unit defaults to credit; the backend's is
+    /// optional, and without one the figures are not called dollars either. nil when there is no cap or it carries
+    /// no figure. `reached` pins the ring full, since the percents are whole numbers and can read 99.
+    static func spendLimitWindow(_ limit: [String: Any]?, reached: Bool, source: WindowSource) -> LimitWindow? {
+        guard let limit else { return nil }
+        func decimal(_ value: Any?) -> Double? {
             JSON.number(value) ?? (value as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
         }
-        let cap = dollars(limit["limit"])
-        let used = dollars(limit["used"])
+        let cap = decimal(limit["limit"])
+        let used = decimal(limit["used"])
         var percent: Double?
-        if let cap, let used, cap > 0 { percent = used / cap * 100 } else { percent = JSON.number(limit["used_percent"]) }
-        if (control?["reached"] as? Bool) == true { percent = max(percent ?? 100, 100) }
+        if let cap, let used, cap > 0 {
+            percent = used / cap * 100
+        } else if let usedPercent = JSON.number(limit["used_percent"]) {
+            percent = usedPercent
+        } else if let remaining = JSON.number(limit["remaining_percent"]) {
+            percent = 100 - remaining
+        }
+        if reached { percent = max(percent ?? 100, 100) }
         guard let percent else { return nil }
-        let note: String? = if let cap, let used { L("%1$@ of %2$@", Money.dollars(used), Money.dollars(cap)) } else { nil }
+        let inDollars = (limit["unit"] as? String)?.lowercased() == "usd"
+        var note: String?
+        if let cap, let used {
+            note = inDollars ? L("%1$@ of %2$@", Money.dollars(used), Money.dollars(cap))
+                : L("%1$@ of %2$@ credits", Self.credits(used), Self.credits(cap))
+        }
         return LimitWindow(
             id: "spend_limit", label: .key("Spend limit"), usedFraction: min(max(percent / 100, 0), 1),
-            resetsAt: JSON.number(limit["reset_at"]).map { Date(timeIntervalSince1970: $0) }, note: note,
-            rawUsedPercent: percent > 100 ? percent : nil, amountUSD: used
+            resetsAt: (JSON.number(limit["reset_at"]) ?? JSON.number(limit["resets_at"])).map { Date(timeIntervalSince1970: $0) },
+            note: note, source: source, rawUsedPercent: percent > 100 ? percent : nil, amountUSD: inDollars ? used : nil
         )
+    }
+
+    /// A credit figure as the workspace states it, to at most two places: "38.4", "1,200".
+    private static func credits(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)))
     }
 
     /// Both slots of one rate_limit object; a model name scopes the ids and labels ("Spark Session").
@@ -339,6 +371,7 @@ actor CodexProvider: UsageProvider {
             guard let limits = (payload?["rate_limits"] ?? object["rate_limits"]) as? [String: Any] else { continue }
             // A newer line can carry only credits or a plan, both windows null; an older line's figures beat none.
             guard ["primary", "secondary"].contains(where: { (limits[$0] as? [String: Any]).flatMap { JSON.number($0["used_percent"]) } != nil })
+                || limits["individual_limit"] is [String: Any]
             else { continue }
             let stamp = (object["timestamp"] as? String).flatMap(DateParsing.iso8601)
                 ?? (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
@@ -390,14 +423,24 @@ actor CodexProvider: UsageProvider {
                 source: .localSnapshot
             ))
         }
-        guard !windows.isEmpty else { throw ProviderError.unavailable(L("Codex reported no usage windows")) }
+        let reachedType = limits["rate_limit_reached_type"] as? String
+        let reached = (limits["spend_control_reached"] as? Bool) == true || reachedType.map(workspaceLimitReachedTypes.contains) == true
+        var spend = spendLimitWindow(limits["individual_limit"] as? [String: Any], reached: reached, source: .localSnapshot)
+        if let window = spend, let resetsAt = window.resetsAt, resetsAt < now {
+            spend = LimitWindow(id: window.id, label: window.name, usedFraction: 0, resetsAt: resetsAt, note: L("Reset since Codex last reported"),
+                                source: .localSnapshot)
+        }
+        guard !windows.isEmpty || spend != nil else { throw ProviderError.unavailable(L("Codex reported no usage windows")) }
         // The same placeholders the backend read adds, so the snapshot fallback keeps the window set it replaces.
-        if !windows.contains(where: { $0.id == "session" }) {
-            windows.insert(LimitWindow(id: "session", label: .key("Session"), usedFraction: nil, resetsAt: nil, note: L("No data"), source: .localSnapshot), at: 0)
+        if !windows.isEmpty {
+            if !windows.contains(where: { $0.id == "session" }) {
+                windows.insert(LimitWindow(id: "session", label: .key("Session"), usedFraction: nil, resetsAt: nil, note: L("No data"), source: .localSnapshot), at: 0)
+            }
+            if windows.count == 1 {
+                windows.append(LimitWindow(id: "weekly", label: .key("Weekly"), usedFraction: nil, resetsAt: nil, note: L("No data"), source: .localSnapshot))
+            }
         }
-        if windows.count == 1 {
-            windows.append(LimitWindow(id: "weekly", label: .key("Weekly"), usedFraction: nil, resetsAt: nil, note: L("No data"), source: .localSnapshot))
-        }
+        if let spend { windows.append(spend) }
         let plan = (limits["plan_type"] as? String).map(Naming.codexPlan)
         return UsageReading(tool: .codex, windows: windows, plan: plan, fetchedAt: now, observedAt: observedAt)
     }

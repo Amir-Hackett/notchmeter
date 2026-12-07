@@ -135,7 +135,7 @@ import Testing
     @Test func spendControlBesideRateWindowsKeepsThePair() throws {
         let json = """
         {"plan_type":"enterprise","rate_limit":{"primary_window":{"used_percent":12,"reset_at":1759352940,"limit_window_seconds":18000}},
-         "spend_control":{"reached":true,"individual_limit":{"limit":"50","used":"50.4","used_percent":100}}}
+         "spend_control":{"reached":true,"individual_limit":{"unit":"usd","limit":"50","used":"50.4","used_percent":100}}}
         """
         let reading = try CodexProvider.parseBackend(Data(json.utf8))
         let ids: [String] = reading.windows.map(\.id)
@@ -144,6 +144,45 @@ import Testing
         #expect(spend.usedFraction == 1)
         let over: Double = 50.4 / 50 * 100
         #expect(abs((spend.rawUsedPercent ?? 0) - over) < 1e-9)
+    }
+
+    @Test func aCreditCapIsNotCalledDollars() throws {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,"rate_limit_reached_type":"workspace_member_usage_limit_reached",
+         "spend_control":{"reached":false,"individual_limit":{"unit":"credit","limit":"1200","used":"1150.5","used_percent":96,"reset_at":1798761601}}}
+        """
+        let spend = try #require(CodexProvider.parseBackend(Data(json.utf8)).windows.first)
+        #expect(spend.id == "spend_limit")
+        #expect(spend.amountUSD == nil)
+        #expect(spend.note?.contains("$") == false)
+        #expect(spend.note?.contains("credits") == true)
+        #expect(spend.usedFraction == 1)
+    }
+
+    /// The rollout's `SpendControlLimitSnapshot`: `remaining_percent` and `resets_at`, unit in camelCase.
+    @Test func aRolloutSnapshotCarriesTheSpendCap() throws {
+        let limits: [String: Any] = [
+            "primary": NSNull(), "secondary": NSNull(), "plan_type": "ent26", "spend_control_reached": false,
+            "individual_limit": ["unit": "usd", "limit": "50", "used": "12.5", "remaining_percent": 75, "resets_at": 1_798_761_601],
+        ]
+        let observed = Date(timeIntervalSince1970: 1_796_000_000)
+        let reading = try CodexProvider.reading(from: limits, observedAt: observed, now: observed)
+        let ids: [String] = reading.windows.map(\.id)
+        #expect(ids == ["spend_limit"])
+        let spend = try #require(reading.windows.first)
+        #expect(spend.usedFraction == 0.25)
+        #expect(spend.amountUSD == 12.5)
+        #expect(spend.source == .localSnapshot)
+        #expect(spend.resetsAt == Date(timeIntervalSince1970: 1_798_761_601))
+
+        let later = Date(timeIntervalSince1970: 1_799_000_000)
+        let afterReset = try CodexProvider.reading(from: limits, observedAt: observed, now: later)
+        #expect(afterReset.windows.first?.usedFraction == 0)
+    }
+
+    @Test func aRolloutWithNoFigureAtAllIsStillNoReading() {
+        let limits: [String: Any] = ["primary": NSNull(), "secondary": NSNull(), "individual_limit": NSNull(), "plan_type": "ent26"]
+        #expect(throws: ProviderError.self) { try CodexProvider.reading(from: limits, observedAt: Date(), now: Date()) }
     }
 
     @Test func emptySpendControlStillFailsTheGuard() {
