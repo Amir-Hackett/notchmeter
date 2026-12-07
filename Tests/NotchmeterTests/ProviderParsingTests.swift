@@ -130,6 +130,31 @@ import Testing
         #expect(spend.amountUSD == 11.601925015449524)
         #expect(spend.resetsAt == Date(timeIntervalSince1970: 1_798_761_601))
         #expect(spend.rawUsedPercent == nil)
+        // The cap states no length. It resets at 00:00:01 UTC on 1 January, so the month it counts is December.
+        let december: TimeInterval = 31 * 86400
+        #expect(spend.periodDuration == december)
+        #expect(spend.source == .localEstimate)
+        #expect(spend.note == "$11.60 of $50 · 31-day window inferred from its resets")
+    }
+
+    /// The month is the calendar one that ends at the reset, whatever its length, and only a reset at the top of
+    /// a UTC month is read as one.
+    @Test func theSpendCapsMonthIsTheOneEndingAtItsReset() {
+        func utc(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+        let day: TimeInterval = 86400
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-01-01T00:00:01Z")) == 31 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-03-01T00:00:00Z")) == 28 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2028-03-01T00:00:01Z")) == 29 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-05-01T00:00:01Z")) == 30 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-01-15T00:00:01Z")) == nil)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-01-01T08:00:00Z")) == nil)
+
+        // A cap with no reset, or one off the month's first minute, keeps the vendor's tag and gets no length.
+        let limit: [String: Any] = ["unit": "usd", "limit": "50", "used": "5", "reset_at": 1_799_971_201]
+        let midMonth = CodexProvider.spendLimitWindow(limit, reached: false, source: .vendorEndpoint)
+        #expect(midMonth?.periodDuration == nil)
+        #expect(midMonth?.source == .vendorEndpoint)
+        #expect(midMonth?.note == "$5 of $50")
     }
 
     @Test func spendControlBesideRateWindowsKeepsThePair() throws {
@@ -174,6 +199,8 @@ import Testing
         #expect(spend.amountUSD == 12.5)
         #expect(spend.source == .localSnapshot)
         #expect(spend.resetsAt == Date(timeIntervalSince1970: 1_798_761_601))
+        let december: TimeInterval = 31 * 86400
+        #expect(spend.periodDuration == december)
 
         let later = Date(timeIntervalSince1970: 1_799_000_000)
         let afterReset = try CodexProvider.reading(from: limits, observedAt: observed, now: later)

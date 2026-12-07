@@ -226,14 +226,41 @@ actor CodexProvider: UsageProvider {
         let inDollars = (limit["unit"] as? String)?.lowercased() == "usd"
         var note: String?
         if let cap, let used {
-            note = inDollars ? L("%1$@ of %2$@", Money.dollars(used), Money.dollars(cap))
+            note = inDollars ? L("%1$@ of %2$@", Self.dollars(used), Self.dollars(cap))
                 : L("%1$@ of %2$@ credits", Self.credits(used), Self.credits(cap))
         }
+        let resetsAt = (JSON.number(limit["reset_at"]) ?? JSON.number(limit["resets_at"])).map { Date(timeIntervalSince1970: $0) }
+        // Neither shape states the cap's length. An inferred one is said to be, in the note and, for a backend
+        // read, in the tag; a rollout's figure stays a snapshot first, which says more about how far to trust it.
+        let period = resetsAt.flatMap(Self.spendLimitPeriod)
+        if let period {
+            let inferred = L("%@ window inferred from its resets", ResetText.windowName(period: period))
+            note = note.map { "\($0) · \(inferred)" } ?? inferred
+        }
         return LimitWindow(
-            id: "spend_limit", label: .key("Spend limit"), usedFraction: min(max(percent / 100, 0), 1),
-            resetsAt: (JSON.number(limit["reset_at"]) ?? JSON.number(limit["resets_at"])).map { Date(timeIntervalSince1970: $0) },
-            note: note, source: source, rawUsedPercent: percent > 100 ? percent : nil, amountUSD: inDollars ? used : nil
+            id: "spend_limit", label: .key("Spend limit"), usedFraction: min(max(percent / 100, 0), 1), resetsAt: resetsAt,
+            note: note, periodDuration: period, source: period != nil && source == .vendorEndpoint ? .localEstimate : source,
+            rawUsedPercent: percent > 100 ? percent : nil, amountUSD: inDollars ? used : nil
         )
+    }
+
+    /// The length of the cap that resets at `resetsAt`: the calendar month, in UTC, that ends there. Inferred, on two
+    /// grounds read 2026-12-07: Codex's own status view names this limit "Monthly credit limit" (codex-rs
+    /// `tui/src/status/rate_limits.rs`), and the one live answer seen, taken on 7 December, reset at 00:00:01 UTC on
+    /// 1 January. A reset anywhere but the first minute of a UTC month is a cap of some other shape and gets no
+    /// length, so no pace tick or projection is drawn against a month it may not be counting.
+    static func spendLimitPeriod(resetsAt: Date) -> TimeInterval? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let parts = calendar.dateComponents([.day, .hour, .minute], from: resetsAt)
+        guard parts.day == 1, parts.hour == 0, parts.minute == 0,
+              let start = calendar.date(byAdding: .month, value: -1, to: resetsAt) else { return nil }
+        return resetsAt.timeIntervalSince(start)
+    }
+
+    /// A whole-dollar figure without its cents, as Cursor's spend notes read: "$11.60 of $50".
+    private static func dollars(_ value: Double) -> String {
+        Money.dollars(value, cents: value != value.rounded())
     }
 
     /// A credit figure as the workspace states it, to at most two places: "38.4", "1,200".
