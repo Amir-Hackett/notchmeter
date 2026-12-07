@@ -171,6 +171,17 @@ import Testing
         #expect(abs((spend.rawUsedPercent ?? 0) - over) < 1e-9)
     }
 
+    /// The percents are whole numbers, so a cap the workspace says is reached can still read 99.
+    @Test func aReachedCapBelowItsFigureReadsFull() throws {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,
+         "spend_control":{"reached":true,"individual_limit":{"unit":"usd","limit":"50","used":"49.5","used_percent":99}}}
+        """
+        let spend = try #require(CodexProvider.parseBackend(Data(json.utf8)).windows.first)
+        #expect(spend.usedFraction == 1)
+        #expect(spend.rawUsedPercent == nil)
+    }
+
     @Test func aCreditCapIsNotCalledDollars() throws {
         let json = """
         {"plan_type":"ent26","rate_limit":null,"rate_limit_reached_type":"workspace_member_usage_limit_reached",

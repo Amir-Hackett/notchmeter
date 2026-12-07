@@ -2589,10 +2589,13 @@ struct MeterRow: View {
     var body: some View {
         let pace = Self.paceNote(window: window, runOut: runOut, format: prefs.timeFormat)
         let usage = hideFigures ? nil : prefs.usageLine(for: window)
+        // A measured window's note can state the figure itself ("$11.60 of $50"), so it goes with the figures while
+        // they are hidden from a shared screen. An unmeasured window's note says why there is no figure, and stays.
+        let figureNote = hideFigures ? nil : window.note
         let reset = window.usedFraction == nil
             ? (window.note ?? prefs.resetLine(for: window, stale: stale))
-            : (window.resetsAt == nil && window.usedFraction != 0 ? (window.note ?? "") : prefs.resetLine(for: window, stale: stale))
-        let detail = window.usedFraction != nil && (window.resetsAt != nil || window.usedFraction == 0) ? window.note : nil
+            : (window.resetsAt == nil && window.usedFraction != 0 ? (figureNote ?? "") : prefs.resetLine(for: window, stale: stale))
+        let detail = window.usedFraction != nil && (window.resetsAt != nil || window.usedFraction == 0) ? figureNote : nil
         let unused = window.usedFraction == 0 ? window.periodDuration.map(ResetText.unusedLine) : nil
         let drainLine = drain.flatMap { $0.to > $0.from + 0.005 && !hideFigures ? DrainLog.line($0) : nil }
         let meteringLine = metering.flatMap { ratio -> String? in
