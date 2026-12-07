@@ -109,6 +109,50 @@ import Testing
         #expect(reading.windows[1].note == "No data")
     }
 
+    /// An Enterprise workspace that caps Codex by spend: no rate windows at all, the figures under
+    /// `spend_control.individual_limit` (the shape the endpoint answered with on 2026-12-07).
+    @Test func readsEnterpriseSpendControl() throws {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,"code_review_rate_limit":null,"additional_rate_limits":null,
+         "credits":{"has_credits":true,"unlimited":false,"overage_limit_reached":false,"balance":null},
+         "spend_control":{"reached":false,"individual_limit":{"source":"workspace_spend_controls","unit":"usd","limit":"50",
+           "used":"11.601925015449524","remaining":"38.398074984550476","used_percent":23,"remaining_percent":77,
+           "reset_after_seconds":2077511,"reset_at":1798761601}}}
+        """
+        let reading = try CodexProvider.parseBackend(Data(json.utf8))
+        #expect(reading.plan == "Enterprise")
+        let ids: [String] = reading.windows.map(\.id)
+        #expect(ids == ["spend_limit"])
+        let spend = try #require(reading.windows.first)
+        #expect(spend.label == "Spend limit")
+        let expected: Double = 11.601925015449524 / 50
+        #expect(abs((spend.usedFraction ?? 0) - expected) < 1e-9)
+        #expect(spend.amountUSD == 11.601925015449524)
+        #expect(spend.resetsAt == Date(timeIntervalSince1970: 1_798_761_601))
+        #expect(spend.rawUsedPercent == nil)
+    }
+
+    @Test func spendControlBesideRateWindowsKeepsThePair() throws {
+        let json = """
+        {"plan_type":"enterprise","rate_limit":{"primary_window":{"used_percent":12,"reset_at":1759352940,"limit_window_seconds":18000}},
+         "spend_control":{"reached":true,"individual_limit":{"limit":"50","used":"50.4","used_percent":100}}}
+        """
+        let reading = try CodexProvider.parseBackend(Data(json.utf8))
+        let ids: [String] = reading.windows.map(\.id)
+        #expect(ids == ["session", "weekly", "spend_limit"])
+        let spend = try #require(reading.windows.last)
+        #expect(spend.usedFraction == 1)
+        let over: Double = 50.4 / 50 * 100
+        #expect(abs((spend.rawUsedPercent ?? 0) - over) < 1e-9)
+    }
+
+    @Test func emptySpendControlStillFailsTheGuard() {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,"spend_control":{"reached":false,"individual_limit":null}}
+        """
+        #expect(throws: ProviderError.self) { try CodexProvider.parseBackend(Data(json.utf8)) }
+    }
+
     @Test func classifiesWindowsByDuration() throws {
         let json = """
         {"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":40,"reset_at":1759352940,"limit_window_seconds":604800}}}

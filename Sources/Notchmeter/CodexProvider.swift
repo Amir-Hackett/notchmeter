@@ -158,16 +158,25 @@ actor CodexProvider: UsageProvider {
         // would look the same, so without this the placeholders below became a "reading" of two "No data" rings
         // that the store cached over the last good figures. The per-model windows count towards the guard but are
         // kept out of the placeholder test, which asks about the main pair alone.
-        guard (windows + perModel).contains(where: { $0.usedFraction != nil }) else {
+        // An Enterprise workspace (plan "ent26") can meter Codex by a dollar cap the admin sets instead of the
+        // 5-hour and weekly windows: `rate_limit` is null and `spend_control.individual_limit` holds the figures.
+        // Until 2026-12-07 that body failed the guard below and the card read "Codex reported no usage windows".
+        let spend = parseSpendControl(root["spend_control"] as? [String: Any])
+        guard (windows + perModel + (spend.map { [$0] } ?? [])).contains(where: { $0.usedFraction != nil }) else {
             throw ProviderError.parse(L("Codex reported no usage windows"))
         }
-        if !windows.contains(where: { $0.id == "session" }) {
-            windows.insert(LimitWindow(id: "session", label: .key("Session"), usedFraction: nil, resetsAt: nil, note: L("No data")), at: 0)
-        }
-        if windows.count == 1 {
-            windows.append(LimitWindow(id: "weekly", label: .key("Weekly"), usedFraction: nil, resetsAt: nil, note: L("No data")))
+        // The placeholders stand in for a missing half of the 5-hour and weekly pair. A spend-capped account has
+        // neither, so two "No data" rings there would only report limits the plan does not have.
+        if !(windows.isEmpty && spend != nil) {
+            if !windows.contains(where: { $0.id == "session" }) {
+                windows.insert(LimitWindow(id: "session", label: .key("Session"), usedFraction: nil, resetsAt: nil, note: L("No data")), at: 0)
+            }
+            if windows.count == 1 {
+                windows.append(LimitWindow(id: "weekly", label: .key("Weekly"), usedFraction: nil, resetsAt: nil, note: L("No data")))
+            }
         }
         windows += perModel
+        if let spend { windows.append(spend) }
         if let credits = root["credits"] as? [String: Any], (credits["has_credits"] as? Bool) == true, (credits["unlimited"] as? Bool) != true,
            // Codex's own client models the balance as a string ("12.50"). It is what is left, not money spent, so it
            // is no `amountUSD` and reads only in the note: a ring never shows a balance as spend.
@@ -176,6 +185,28 @@ actor CodexProvider: UsageProvider {
         }
         let plan = (root["plan_type"] as? String).map(Naming.codexPlan)
         return UsageReading(tool: .codex, windows: windows, plan: plan, fetchedAt: now, observedAt: nil)
+    }
+
+    /// `spend_control.individual_limit`: the user's share of a workspace spend cap, with `limit`, `used` and
+    /// `remaining` as dollar strings ("50", "11.60…") beside a whole `used_percent`. nil when there is no cap or
+    /// it carries no figure. `reached` pins the ring full, since the percent is rounded and can read 99.
+    static func parseSpendControl(_ control: [String: Any]?) -> LimitWindow? {
+        guard let limit = control?["individual_limit"] as? [String: Any] else { return nil }
+        func dollars(_ value: Any?) -> Double? {
+            JSON.number(value) ?? (value as? String).flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        }
+        let cap = dollars(limit["limit"])
+        let used = dollars(limit["used"])
+        var percent: Double?
+        if let cap, let used, cap > 0 { percent = used / cap * 100 } else { percent = JSON.number(limit["used_percent"]) }
+        if (control?["reached"] as? Bool) == true { percent = max(percent ?? 100, 100) }
+        guard let percent else { return nil }
+        let note: String? = if let cap, let used { L("%1$@ of %2$@", Money.dollars(used), Money.dollars(cap)) } else { nil }
+        return LimitWindow(
+            id: "spend_limit", label: .key("Spend limit"), usedFraction: min(max(percent / 100, 0), 1),
+            resetsAt: JSON.number(limit["reset_at"]).map { Date(timeIntervalSince1970: $0) }, note: note,
+            rawUsedPercent: percent > 100 ? percent : nil, amountUSD: used
+        )
     }
 
     /// Both slots of one rate_limit object; a model name scopes the ids and labels ("Spark Session").

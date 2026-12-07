@@ -913,6 +913,8 @@ enum Naming {
 
     static func codexPlan(_ raw: String) -> String {
         let slug = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Enterprise contracts arrive versioned ("ent26"); prettified, that read "Ent26".
+        if codexPlans[slug] == nil, slug.hasPrefix("ent"), slug.count > 3, slug.dropFirst(3).allSatisfy(\.isNumber) { return "Enterprise" }
         return codexPlans[slug] ?? plan(slug)
     }
 
