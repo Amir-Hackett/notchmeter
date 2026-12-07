@@ -109,6 +109,127 @@ import Testing
         #expect(reading.windows[1].note == "No data")
     }
 
+    /// An Enterprise workspace that caps Codex by spend: no rate windows at all, the figures under
+    /// `spend_control.individual_limit` (the shape the endpoint answered with on 2026-12-07).
+    @Test func readsEnterpriseSpendControl() throws {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,"code_review_rate_limit":null,"additional_rate_limits":null,
+         "credits":{"has_credits":true,"unlimited":false,"overage_limit_reached":false,"balance":null},
+         "spend_control":{"reached":false,"individual_limit":{"source":"workspace_spend_controls","unit":"usd","limit":"50",
+           "used":"11.601925015449524","remaining":"38.398074984550476","used_percent":23,"remaining_percent":77,
+           "reset_after_seconds":2077511,"reset_at":1798761601}}}
+        """
+        let reading = try CodexProvider.parseBackend(Data(json.utf8))
+        #expect(reading.plan == "Enterprise")
+        let ids: [String] = reading.windows.map(\.id)
+        #expect(ids == ["spend_limit"])
+        let spend = try #require(reading.windows.first)
+        #expect(spend.label == "Spend limit")
+        let expected: Double = 11.601925015449524 / 50
+        #expect(abs((spend.usedFraction ?? 0) - expected) < 1e-9)
+        #expect(spend.amountUSD == 11.601925015449524)
+        #expect(spend.resetsAt == Date(timeIntervalSince1970: 1_798_761_601))
+        #expect(spend.rawUsedPercent == nil)
+        // The cap states no length. It resets at 00:00:01 UTC on 1 January, so the month it counts is December.
+        let december: TimeInterval = 31 * 86400
+        #expect(spend.periodDuration == december)
+        #expect(spend.source == .localEstimate)
+        #expect(spend.note == "$11.60 of $50 · 31-day window inferred from its resets")
+    }
+
+    /// The month is the calendar one that ends at the reset, whatever its length, and only a reset at the top of
+    /// a UTC month is read as one.
+    @Test func theSpendCapsMonthIsTheOneEndingAtItsReset() {
+        func utc(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+        let day: TimeInterval = 86400
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-01-01T00:00:01Z")) == 31 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-03-01T00:00:00Z")) == 28 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2028-03-01T00:00:01Z")) == 29 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-05-01T00:00:01Z")) == 30 * day)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-01-15T00:00:01Z")) == nil)
+        #expect(CodexProvider.spendLimitPeriod(resetsAt: utc("2027-01-01T08:00:00Z")) == nil)
+
+        // A cap with no reset, or one off the month's first minute, keeps the vendor's tag and gets no length.
+        let limit: [String: Any] = ["unit": "usd", "limit": "50", "used": "5", "reset_at": 1_799_971_201]
+        let midMonth = CodexProvider.spendLimitWindow(limit, reached: false, source: .vendorEndpoint)
+        #expect(midMonth?.periodDuration == nil)
+        #expect(midMonth?.source == .vendorEndpoint)
+        #expect(midMonth?.note == "$5 of $50")
+    }
+
+    @Test func spendControlBesideRateWindowsKeepsThePair() throws {
+        let json = """
+        {"plan_type":"enterprise","rate_limit":{"primary_window":{"used_percent":12,"reset_at":1759352940,"limit_window_seconds":18000}},
+         "spend_control":{"reached":true,"individual_limit":{"unit":"usd","limit":"50","used":"50.4","used_percent":100}}}
+        """
+        let reading = try CodexProvider.parseBackend(Data(json.utf8))
+        let ids: [String] = reading.windows.map(\.id)
+        #expect(ids == ["session", "weekly", "spend_limit"])
+        let spend = try #require(reading.windows.last)
+        #expect(spend.usedFraction == 1)
+        let over: Double = 50.4 / 50 * 100
+        #expect(abs((spend.rawUsedPercent ?? 0) - over) < 1e-9)
+    }
+
+    /// The percents are whole numbers, so a cap the workspace says is reached can still read 99.
+    @Test func aReachedCapBelowItsFigureReadsFull() throws {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,
+         "spend_control":{"reached":true,"individual_limit":{"unit":"usd","limit":"50","used":"49.5","used_percent":99}}}
+        """
+        let spend = try #require(CodexProvider.parseBackend(Data(json.utf8)).windows.first)
+        #expect(spend.usedFraction == 1)
+        #expect(spend.rawUsedPercent == nil)
+    }
+
+    @Test func aCreditCapIsNotCalledDollars() throws {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,"rate_limit_reached_type":"workspace_member_usage_limit_reached",
+         "spend_control":{"reached":false,"individual_limit":{"unit":"credit","limit":"1200","used":"1150.5","used_percent":96,"reset_at":1798761601}}}
+        """
+        let spend = try #require(CodexProvider.parseBackend(Data(json.utf8)).windows.first)
+        #expect(spend.id == "spend_limit")
+        #expect(spend.amountUSD == nil)
+        #expect(spend.note?.contains("$") == false)
+        #expect(spend.note?.contains("credits") == true)
+        #expect(spend.usedFraction == 1)
+    }
+
+    /// The rollout's `SpendControlLimitSnapshot`: `remaining_percent` and `resets_at`, unit in camelCase.
+    @Test func aRolloutSnapshotCarriesTheSpendCap() throws {
+        let limits: [String: Any] = [
+            "primary": NSNull(), "secondary": NSNull(), "plan_type": "ent26", "spend_control_reached": false,
+            "individual_limit": ["unit": "usd", "limit": "50", "used": "12.5", "remaining_percent": 75, "resets_at": 1_798_761_601],
+        ]
+        let observed = Date(timeIntervalSince1970: 1_796_000_000)
+        let reading = try CodexProvider.reading(from: limits, observedAt: observed, now: observed)
+        let ids: [String] = reading.windows.map(\.id)
+        #expect(ids == ["spend_limit"])
+        let spend = try #require(reading.windows.first)
+        #expect(spend.usedFraction == 0.25)
+        #expect(spend.amountUSD == 12.5)
+        #expect(spend.source == .localSnapshot)
+        #expect(spend.resetsAt == Date(timeIntervalSince1970: 1_798_761_601))
+        let december: TimeInterval = 31 * 86400
+        #expect(spend.periodDuration == december)
+
+        let later = Date(timeIntervalSince1970: 1_799_000_000)
+        let afterReset = try CodexProvider.reading(from: limits, observedAt: observed, now: later)
+        #expect(afterReset.windows.first?.usedFraction == 0)
+    }
+
+    @Test func aRolloutWithNoFigureAtAllIsStillNoReading() {
+        let limits: [String: Any] = ["primary": NSNull(), "secondary": NSNull(), "individual_limit": NSNull(), "plan_type": "ent26"]
+        #expect(throws: ProviderError.self) { try CodexProvider.reading(from: limits, observedAt: Date(), now: Date()) }
+    }
+
+    @Test func emptySpendControlStillFailsTheGuard() {
+        let json = """
+        {"plan_type":"ent26","rate_limit":null,"spend_control":{"reached":false,"individual_limit":null}}
+        """
+        #expect(throws: ProviderError.self) { try CodexProvider.parseBackend(Data(json.utf8)) }
+    }
+
     @Test func classifiesWindowsByDuration() throws {
         let json = """
         {"plan_type":"plus","rate_limit":{"primary_window":{"used_percent":40,"reset_at":1759352940,"limit_window_seconds":604800}}}

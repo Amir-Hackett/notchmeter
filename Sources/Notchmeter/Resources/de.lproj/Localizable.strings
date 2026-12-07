@@ -51,6 +51,7 @@
 "%1$@ is waiting in %2$@." = "%1$@ wartet in %2$@.";
 "%1$@ last hour %2$@ · %3$@ its 30-day average" = "%1$@ letzte Stunde %2$@ · %3$@ ggü. 30-Tage-Schnitt";
 "%1$@ of %2$@" = "%1$@ von %2$@";
+"%1$@ of %2$@ credits" = "%1$@ von %2$@ Credits";
 "%1$@ per 1%% of session today vs %2$@ 30-day median" = "%1$@ pro 1%% Sitzung heute vs. %2$@ im 30-Tage-Median";
 "%1$@ today · %2$@ over 30 days · %3$@" = "%1$@ heute · %2$@ in 30 Tagen · %3$@";
 "%1$@ used %2$@" = "%1$@ hat %2$@ genutzt";
