@@ -187,6 +187,8 @@ final class UsageStore {
     static let cursorNoteLife: Duration = .seconds(20)
     @ObservationIgnored var cursorUI: CursorUIControlling = LiveCursorUI()
     @ObservationIgnored private var cursorWatch: Task<Void, Never>?
+    /// When the watch last read Cursor's windows (cursorReadDue); nil once a spell of reading is over.
+    @ObservationIgnored private var lastCursorRead: Date?
     /// What the last read of Cursor's windows found, as it found it (cursorCardsSeen): what a row shows is put
     /// together from this and from the questions read from Cursor's database, and either can change alone.
     @ObservationIgnored private var cursorWindowCards: [CursorCard] = []
@@ -3015,15 +3017,42 @@ extension UsageStore {
 
     /// One pass of the Cursor watch, so a test can run it without the sleep. While a chat is in a turn the tree
     /// stays up. When none is, and nothing is mid-press or mid-scan, it is handed back.
-    func advanceCursorWatch() async {
+    func advanceCursorWatch(now: Date = Date()) async {
         refreshChangedCursorPlans()
         await readCursorQuestions()
         if cursorWatchWanted {
+            guard cursorReadDue(now: now) else { return }
+            lastCursorRead = now
             await readCursorCards()
         } else {
+            lastCursorRead = nil
             if !cursorCards.isEmpty { cursorCardsSeen([]) }
             releaseCursorTreeIfIdle()
         }
+    }
+
+    /// How often the watch reads Cursor's windows, from the chats in a turn. A read is a few thousand messages to
+    /// Cursor's main thread, so it is spent where a card can be. Every pass while a card is on a row (so one that
+    /// goes is taken down) or a chat is waiting. None while every chat in a turn is still hearing from Cursor: a
+    /// card holds the turn, so the chat it holds goes quiet first (cursorRefreshQuiet). Once one has, every pass
+    /// at first, then less often the longer it stays quiet: a long tool run or a chat whose stop never came is not
+    /// a card, and a card that comes later follows an event of its own, which puts the reads back to every pass.
+    nonisolated static let cursorReadBackoff: [(quiet: TimeInterval, every: TimeInterval)] = [(30, 1), (120, 3)]
+    nonisolated static let cursorReadSlowest: TimeInterval = 10
+
+    func cursorReadInterval(now: Date = Date()) -> TimeInterval? {
+        let inTurn = sessions.all.filter { $0.tool == .cursor && $0.host == nil && ($0.isWorking || $0.isWaiting) }
+        if !cursorCards.isEmpty || inTurn.contains(where: \.isWaiting) { return 0 }
+        guard let quiet = inTurn.map({ now.timeIntervalSince($0.lastEvent) }).max(), quiet >= Self.cursorRefreshQuiet else { return nil }
+        return Self.cursorReadBackoff.first { quiet < $0.quiet }?.every ?? Self.cursorReadSlowest
+    }
+
+    /// Whether this pass of the watch reads Cursor's windows (cursorReadInterval). The loop sleeps a second after
+    /// each pass, so a little under the interval counts as due.
+    func cursorReadDue(now: Date = Date()) -> Bool {
+        guard let every = cursorReadInterval(now: now) else { return false }
+        guard let last = lastCursorRead else { return true }
+        return now.timeIntervalSince(last) >= every - 0.25
     }
 
     /// One read of Cursor's windows, off the main actor, put on the rows. Not while a button is being pressed: the

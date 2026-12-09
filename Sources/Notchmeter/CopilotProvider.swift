@@ -55,9 +55,20 @@ actor CopilotProvider: UsageProvider {
     }
 
     nonisolated func isInstalled() -> Bool {
+        FileManager.default.fileExists(atPath: configRoot.path) || Self.extensionInstalled(in: Paths.home.appendingPathComponent(".vscode/extensions"))
+    }
+
+    /// Whether VS Code's extensions folder holds Copilot. The panel asks on every draw (UsageStore.visibleTools), so
+    /// the folder is listed again only when its date moves, which adding or removing an extension does.
+    private static let extensionsSeen = OSAllocatedUnfairLock<(path: String, modified: Date, installed: Bool)?>(initialState: nil)
+
+    nonisolated static func extensionInstalled(in folder: URL) -> Bool {
         let fm = FileManager.default
-        return fm.fileExists(atPath: configRoot.path) || fm.fileExists(atPath: Paths.home.appendingPathComponent(".vscode/extensions").path)
-            && (try? fm.contentsOfDirectory(atPath: Paths.home.appendingPathComponent(".vscode/extensions").path))?.contains { $0.hasPrefix("github.copilot") } == true
+        guard let modified = (try? fm.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date else { return false }
+        if let seen = extensionsSeen.withLock({ $0 }), seen.path == folder.path, seen.modified == modified { return seen.installed }
+        let installed = (try? fm.contentsOfDirectory(atPath: folder.path))?.contains { $0.hasPrefix("github.copilot") } == true
+        extensionsSeen.withLock { $0 = (folder.path, modified, installed) }
+        return installed
     }
 
     func fetch() async throws -> UsageReading {
