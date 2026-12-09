@@ -2,6 +2,13 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.39](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.39) — 2026-12-09
+
+### Under the hood
+
+- **Switching apps costs Notchmeter less with *Readouts* set to *Auto*.** To see how much of the menu bar the status items take, Notchmeter asked every running app, about 80 on an ordinary Mac, for its menu bar items each time you switched apps. It now remembers which apps have any and asks only those. The list is rebuilt when an app launches or quits, when the screens change, and after 60 seconds. Measured over two rounds of 40 app switches, Notchmeter's CPU time per switch fell from about 17 ms to about 14 ms.
+- **An app that adds its first menu bar item a while after launching can take up to 60 seconds to be counted.**
+
 ## [0.9.38](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.38) — 2026-12-09
 
 ### Cursor
