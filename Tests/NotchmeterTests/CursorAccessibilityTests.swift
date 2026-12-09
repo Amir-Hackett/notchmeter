@@ -1898,6 +1898,32 @@ final class SimulatedCursor: CursorWindowDriving {
         #expect(!store.cursorRefreshWanted(now: quiet))
     }
 
+    @Test @MainActor func cursorsWindowsAreReadWhereACardCanBeAndLessOftenTheLongerAChatStaysQuiet() {
+        let suite = "NotchmeterTests.CursorCardStore.cadence"
+        let (store, _, defaults) = store(suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // No chat in a turn: nothing to read for.
+        #expect(store.cursorReadInterval(now: t0) == nil)
+        // A chat still hearing from Cursor is not held by a card.
+        prompt(store, "c1", project: "proj")
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(1)) == nil)
+        #expect(!store.cursorReadDue(now: t0.addingTimeInterval(1)))
+        // Gone quiet: every pass at first, then less often, down to the slowest for a chat whose stop never came.
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(UsageStore.cursorRefreshQuiet)) == 1)
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(60)) == 3)
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3600)) == UsageStore.cursorReadSlowest)
+        // A second chat still hearing from Cursor changes nothing: the pace stays the long-quiet chat's.
+        prompt(store, "c2", project: "other", at: 3599)
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3600)) == UsageStore.cursorReadSlowest)
+        // Once it goes quiet it sets the pace, so a chat left behind long ago does not hold back its card.
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3610)) == 1)
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3660)) == 3)
+        // A card on a row is read for every pass, so that one answered in Cursor comes off.
+        store.cursorCardsSeen([run("proj")], now: t0.addingTimeInterval(3600))
+        #expect(!store.cursorCards.isEmpty)
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3601)) == 0)
+    }
+
     @Test @MainActor func aPickShowsOnTheCardWhichStaysUntilContinue() async throws {
         let suite = "NotchmeterTests.CursorCardStore.pick"
         let (store, ui, defaults) = store(suite)
@@ -2215,10 +2241,12 @@ final class SimulatedCursor: CursorWindowDriving {
         defer { defaults.removePersistentDomain(forName: suite) }
         prompt(store, "c1", project: "proj")
         ui.cards = [run("proj")]
-        await store.advanceCursorWatch()
+        // Read once the chat has gone quiet (cursorReadInterval), and every pass while its card is on the row.
+        let quiet = t0.addingTimeInterval(UsageStore.cursorRefreshQuiet)
+        await store.advanceCursorWatch(now: quiet)
         #expect(ui.scans == 1, "a read runs without screen reader mode")
         #expect(ui.released == 0, "held for the turn")
-        await store.advanceCursorWatch()
+        await store.advanceCursorWatch(now: quiet.addingTimeInterval(1))
         #expect(ui.scans == 2)
         #expect(ui.released == 0, "not handed back each second")
 
