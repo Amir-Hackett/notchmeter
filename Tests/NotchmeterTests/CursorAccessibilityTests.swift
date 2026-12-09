@@ -1912,9 +1912,12 @@ final class SimulatedCursor: CursorWindowDriving {
         #expect(store.cursorReadInterval(now: t0.addingTimeInterval(UsageStore.cursorRefreshQuiet)) == 1)
         #expect(store.cursorReadInterval(now: t0.addingTimeInterval(60)) == 3)
         #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3600)) == UsageStore.cursorReadSlowest)
-        // The quietest chat sets the pace, since it is the one a card could be holding.
-        prompt(store, "c2", project: "other", at: 3590)
+        // A second chat still hearing from Cursor changes nothing: the pace stays the long-quiet chat's.
+        prompt(store, "c2", project: "other", at: 3599)
         #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3600)) == UsageStore.cursorReadSlowest)
+        // Once it goes quiet it sets the pace, so a chat left behind long ago does not hold back its card.
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3610)) == 1)
+        #expect(store.cursorReadInterval(now: t0.addingTimeInterval(3660)) == 3)
         // A card on a row is read for every pass, so that one answered in Cursor comes off.
         store.cursorCardsSeen([run("proj")], now: t0.addingTimeInterval(3600))
         #expect(!store.cursorCards.isEmpty)

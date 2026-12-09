@@ -66,7 +66,9 @@ actor CopilotProvider: UsageProvider {
         let fm = FileManager.default
         guard let modified = (try? fm.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date else { return false }
         if let seen = extensionsSeen.withLock({ $0 }), seen.path == folder.path, seen.modified == modified { return seen.installed }
-        let installed = (try? fm.contentsOfDirectory(atPath: folder.path))?.contains { $0.hasPrefix("github.copilot") } == true
+        // A listing that failed is not remembered: the folder's date would not move when it can be read again.
+        guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return false }
+        let installed = names.contains { $0.hasPrefix("github.copilot") }
         extensionsSeen.withLock { $0 = (folder.path, modified, installed) }
         return installed
     }

@@ -3043,7 +3043,9 @@ extension UsageStore {
     func cursorReadInterval(now: Date = Date()) -> TimeInterval? {
         let inTurn = sessions.all.filter { $0.tool == .cursor && $0.host == nil && ($0.isWorking || $0.isWaiting) }
         if !cursorCards.isEmpty || inTurn.contains(where: \.isWaiting) { return 0 }
-        guard let quiet = inTurn.map({ now.timeIntervalSince($0.lastEvent) }).max(), quiet >= Self.cursorRefreshQuiet else { return nil }
+        // The chat that went quiet last sets the pace: one left behind long ago must not slow the read for another's new card.
+        let quiets = inTurn.map { now.timeIntervalSince($0.lastEvent) }.filter { $0 >= Self.cursorRefreshQuiet }
+        guard let quiet = quiets.min() else { return nil }
         return Self.cursorReadBackoff.first { quiet < $0.quiet }?.every ?? Self.cursorReadSlowest
     }
 
