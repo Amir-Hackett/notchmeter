@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 
 /// Where the menu bar is already spoken for at each end, for `CompactSide.auto`: how far right the frontmost
 /// app's menu titles reach, and how far left the status items reach.
@@ -159,17 +160,57 @@ enum MenuBarExtent {
     static func inventory() -> [StatusItem] {
         guard isTrusted else { return [] }
         var found: [StatusItem] = []
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy != .prohibited {
-            let element = AXUIElementCreateApplication(app.processIdentifier)
+        for vendor in vendors() {
+            let element = AXUIElementCreateApplication(vendor.pid)
             guard let extras = self.element(element, kAXExtrasMenuBarAttribute),
                   let items = elements(extras, kAXChildrenAttribute)
             else { continue }
-            let name = app.bundleIdentifier ?? app.localizedName ?? "pid:\(app.processIdentifier)"
             for frame in items.compactMap({ frame(of: $0) }) {
-                found.append(StatusItem(app: name, frame: frame, drawn: isDrawn(frame)))
+                found.append(StatusItem(app: vendor.name, frame: frame, drawn: isDrawn(frame)))
             }
         }
         return found.sorted { $0.frame.minX < $1.frame.minX }
+    }
+
+    /// A running app that vends a menu bar extras element, whether or not it has items in it right now.
+    struct Vendor: Equatable, Sendable {
+        var pid: pid_t
+        var name: String
+    }
+
+    /// How long a list of vendors is trusted before every running app is asked again. Finding them means one
+    /// LaunchServices round trip and one Accessibility message per running app, 80 or so on an ordinary Mac, and
+    /// the right edge is read on every app switch: asking them all each time was most of what Notchmeter spent on
+    /// a switch. Which apps vend extras changes when an app launches or quits, which `forgetVendors()` hears
+    /// about; the lifetime is for an app that adds its first extra a while after launching.
+    nonisolated static let vendorsLifetime: TimeInterval = 60
+
+    private static let vendorsSeen = OSAllocatedUnfairLock<(vendors: [Vendor], at: Date)?>(initialState: nil)
+
+    /// The apps worth reading the extras of: the remembered list while it is fresh, otherwise a new scan.
+    /// `scan` is for the tests.
+    static func vendors(now: Date = Date(), scan: () -> [Vendor] = scanVendors) -> [Vendor] {
+        if let seen = vendorsSeen.withLock({ $0 }), now.timeIntervalSince(seen.at) < vendorsLifetime, now >= seen.at {
+            return seen.vendors
+        }
+        let found = scan()
+        vendorsSeen.withLock { $0 = (found, now) }
+        return found
+    }
+
+    /// An app launched or quit, or the screens changed: the next reading asks every running app again.
+    static func forgetVendors() {
+        vendorsSeen.withLock { $0 = nil }
+    }
+
+    static func scanVendors() -> [Vendor] {
+        NSWorkspace.shared.runningApplications.compactMap { app in
+            guard app.activationPolicy != .prohibited,
+                  element(AXUIElementCreateApplication(app.processIdentifier), kAXExtrasMenuBarAttribute) != nil
+            else { return nil }
+            return Vendor(pid: app.processIdentifier,
+                          name: app.bundleIdentifier ?? app.localizedName ?? "pid:\(app.processIdentifier)")
+        }
     }
 
     /// Whether an extra is one the menu bar actually draws. An app may vend items it is not showing — a module
@@ -197,6 +238,7 @@ enum MenuBarExtent {
             print(permissionState + " — run this through `open -n -a Notchmeter --stdout <file> --args --menu-bar`")
             return
         }
+        forgetVendors()
         let items = inventory()
         for item in items {
             let box = String(format: "x %.0f–%.0f, y %.0f, %.0f × %.0f", item.frame.minX, item.frame.maxX,
@@ -310,8 +352,11 @@ final class AutoSideWatcher {
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
                      NSWorkspace.didTerminateApplicationNotification] {
+            // Coming forward changes where the extras sit, not who has them; launching and quitting changes both.
+            let appsChanged = name != NSWorkspace.didActivateApplicationNotification
             observers.append((workspace, workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
+                    if appsChanged { MenuBarExtent.forgetVendors() }
                     self?.statusItemsCache = nil
                     self?.refresh()
                     self?.settle()
@@ -320,6 +365,7 @@ final class AutoSideWatcher {
         }
         observers.append((.default, NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
+                MenuBarExtent.forgetVendors()
                 self?.statusItemsCache = nil
                 self?.refresh()
             }
