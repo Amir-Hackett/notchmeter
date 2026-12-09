@@ -2,6 +2,17 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.38](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.38) — 2026-12-09
+
+### Cursor
+
+- **Mirroring Cursor's cards costs much less while an agent works.** With *Mirror Cursor's cards* on, Notchmeter read every Cursor window once a second for as long as any chat was in a turn, which on a long agent turn took about 15% of a core in Notchmeter and more in Cursor itself. It now reads only where a card can be. Not at all while the chat is still producing output, since a card holds the turn and the chat goes quiet first. Once the chat is quiet, every second for 30 seconds, every 3 seconds up to 2 minutes, then every 10 seconds. A chat whose end never registered is no longer read every second for the rest of the day. While a card is on a row or a chat is waiting on you, it reads every second as before.
+- **A card can take about 2 seconds longer to appear.** Notchmeter waits for the chat to go quiet before it looks. A card that appears more than 2 minutes into a quiet stretch can take up to 10 seconds.
+
+### Copilot
+
+- **The panel no longer lists VS Code's extensions folder on every redraw.** Whether Copilot is installed is checked again only when `~/.vscode/extensions` changes.
+
 ## [0.9.37](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.37) — 2026-12-07
 
 ### Codex
