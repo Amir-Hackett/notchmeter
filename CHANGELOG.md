@@ -2,6 +2,12 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.40](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.40) — 2026-12-09
+
+### Under the hood
+
+- **Switching apps costs Notchmeter much less with *Readouts* set to *Auto*.** Each time you switched apps, Notchmeter worked out how wide its readouts would be by drawing them again from scratch, and that was most of the work it did on a switch. It now keeps what it measured and measures again only when a readout changes. Measured over two rounds of 40 app switches, Notchmeter's CPU time per switch fell from about 14 ms to about 5 ms.
+
 ## [0.9.39](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.39) — 2026-12-09
 
 ### Under the hood
