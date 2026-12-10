@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import os
 import SwiftUI
 
 extension ToolID {
@@ -2889,51 +2890,85 @@ struct RefreshLine: View {
 }
 
 
-/// What a run of readouts would need beside the notch, for `CompactSide.auto`. Sizing candidate fits rather than
-/// the one in force keeps the rule from feeding on its own answer.
+/// What a run of readouts would need beside the notch, for `CompactSide.auto`. One hosting view for the life of
+/// the app, re-laid out per measurement, as NotchController does for its hover regions. Sizing candidate fits
+/// rather than the one in force keeps the rule from feeding on its own answer.
 ///
-/// One hosting view per run, kept. There used to be one for the life of the app, handed each run in turn, and a
-/// fit asks for at least two, the half left of the notch and the half right of it: every question replaced the
-/// root view, so SwiftUI rebuilt and laid out the readouts from nothing each time. Auto re-fits on every app
-/// switch, and profiled on 0.9.39 that rebuilding was 388 of the 624 ms of CPU the app spent on 40 switches,
-/// more than everything it asks the menu bar for put together. A hosting view that keeps its run keeps its
-/// layout, and SwiftUI's own observation of the store is what marks it stale: asking again for a run whose
-/// readouts have not changed costs a lookup, and asking after they have changed measures them afresh. Nothing
-/// here decides when a width is out of date, which is the point of holding views rather than numbers.
+/// A width is kept once measured. Handing the hosting view a run replaces its root view, so SwiftUI rebuilds and
+/// lays out the readouts from nothing, and a fit asks for at least two runs, the half left of the notch and the
+/// half right of it. Auto re-fits on every app switch, and profiled on 0.9.39 that rebuilding was 388 of the
+/// 624 ms of CPU the app spent on 40 switches, more than everything it asks the menu bar for put together.
+///
+/// What is kept is the number and not a view per run. A hosting view left holding its run was tried first, on the
+/// reasoning that SwiftUI's own observation of the store would mark it stale; on macOS 15 a view outside a window
+/// went on answering 30 pt for a readout that had become 37 pt wide (the test below caught it on the CI runner,
+/// having passed on macOS 27). So when a width is out of date is decided here, two ways:
+///
+/// - Everything a readout is drawn from is read under `withObservationTracking` (`watch`), and a change to any of
+///   it drops every width. The reads are the store's own (`UsageStore.readout`, which is what the view calls), for
+///   every tool at every style and both figure settings, so one registration stands for every run.
+/// - A width is trusted for `lifetime` at most, for what observation cannot see: a countdown's text is a function
+///   of the clock. The fit is only re-made when an app comes forward or a setting changes, so a strip can already
+///   be drawn for longer than this on the widths it was fitted with.
 @MainActor
 final class CompactStripProbe {
     private let store: UsageStore
-    private var probes: [CompactFit.Run: NSHostingView<NotchCompactView>] = [:]
-    /// The runs held, least recently asked for first.
-    private var asked: [CompactFit.Run] = []
+    private let probe: NSHostingView<NotchCompactView>
+    private var widths: [CompactFit.Run: (width: CGFloat, at: Date)] = [:]
+    /// Set when something a readout is drawn from is about to change. A lock and not a main-actor property because
+    /// observation calls back from wherever the change is made, before it is made.
+    private let stale = OSAllocatedUnfairLock(initialState: false)
+    private var watching = false
 
-    /// How many runs are held at once. A fit that rests asks for two, and a crowded bar walks a ladder of a dozen
-    /// or so candidates (CompactFit.steps); past this the run asked for longest ago is let go and measured from
-    /// nothing if it comes up again.
-    static let held = 16
+    /// How long a measured width is trusted with nothing observed changing.
+    nonisolated static let lifetime: TimeInterval = 60
+
+    /// For the tests: how many times a run has been rendered to measure it.
+    private(set) var measurements = 0
 
     init(store: UsageStore) {
         self.store = store
+        probe = NSHostingView(rootView: NotchCompactView(store: store, side: .leading,
+                                                        run: CompactFit.Run(style: .rings, readouts: 0 ..< 0, overflow: 0)))
     }
 
     /// The room one side of the notch takes for a run of readouts, drawn exactly as that side will draw it.
-    func width(_ run: CompactFit.Run) -> CGFloat {
-        let probe: NSHostingView<NotchCompactView>
-        if let kept = probes[run] {
-            probe = kept
-            asked.removeAll { $0 == run }
-        } else {
-            probe = NSHostingView(rootView: NotchCompactView(store: store, side: .leading, run: run))
-            probes[run] = probe
-            if asked.count >= Self.held { probes[asked.removeFirst()] = nil }
+    func width(_ run: CompactFit.Run, now: Date = Date()) -> CGFloat {
+        if stale.withLock({ was in defer { was = false }; return was }) {
+            widths.removeAll()
+            watching = false
         }
-        asked.append(run)
+        if let kept = widths[run], now >= kept.at, now.timeIntervalSince(kept.at) < Self.lifetime { return kept.width }
+        watch()
+        probe.rootView = NotchCompactView(store: store, side: .leading, run: run)
         probe.layoutSubtreeIfNeeded()
-        return probe.fittingSize.width
+        let width = probe.fittingSize.width
+        measurements += 1
+        widths[run] = (width, now)
+        return width
     }
 
-    /// For the tests: how many runs are held.
-    var heldCount: Int { probes.count }
+    /// Reads everything a measured run is drawn from, so that a change to any of it drops the widths kept. One
+    /// registration at a time: it fires once, and the next measurement after it makes the next.
+    private func watch() {
+        guard !watching else { return }
+        watching = true
+        withObservationTracking {
+            let presence = store.presence
+            // Money formats from static state that Preferences sets from this (Preferences.currencyConversion), so
+            // the readouts never read it themselves: a cost in yen is wider than the same cost in dollars.
+            _ = store.prefs.currencyConversion
+            for style in CompactStyle.allCases {
+                for tool in store.compactTools(style: style) {
+                    for figures in [CompactFit.Figures.all, .outer] {
+                        _ = store.readout(tool, presence: presence, style: style, figures: figures)
+                    }
+                }
+            }
+        } onChange: { [stale] in
+            stale.withLock { $0 = true }
+        }
+    }
 
     /// How many readouts there would be with nothing dropped.
     var toolCount: Int { store.compactTools(style: store.prefs.compactStyle).count }
