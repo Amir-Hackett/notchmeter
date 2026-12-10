@@ -167,7 +167,7 @@ extension CompactFit {
     /// of the notch draws the *last* of them, and readouts are not all one width — at rings with numbers the
     /// author's first tool measures 76 pt and the other two 58 each, so "two readouts" is three different widths
     /// depending on which two.
-    struct Run: Equatable {
+    struct Run: Hashable {
         var style: CompactStyle
         var figures: Figures = .all
         var readouts: Range<Int>

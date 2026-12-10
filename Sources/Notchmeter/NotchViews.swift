@@ -2889,26 +2889,51 @@ struct RefreshLine: View {
 }
 
 
-/// What a run of readouts would need beside the notch, for `CompactSide.auto`. One hosting view for the life of
-/// the app, re-laid out per measurement, as NotchController does for its hover regions. Sizing candidate fits
-/// rather than the one in force keeps the rule from feeding on its own answer.
+/// What a run of readouts would need beside the notch, for `CompactSide.auto`. Sizing candidate fits rather than
+/// the one in force keeps the rule from feeding on its own answer.
+///
+/// One hosting view per run, kept. There used to be one for the life of the app, handed each run in turn, and a
+/// fit asks for at least two, the half left of the notch and the half right of it: every question replaced the
+/// root view, so SwiftUI rebuilt and laid out the readouts from nothing each time. Auto re-fits on every app
+/// switch, and profiled on 0.9.39 that rebuilding was 388 of the 624 ms of CPU the app spent on 40 switches,
+/// more than everything it asks the menu bar for put together. A hosting view that keeps its run keeps its
+/// layout, and SwiftUI's own observation of the store is what marks it stale: asking again for a run whose
+/// readouts have not changed costs a lookup, and asking after they have changed measures them afresh. Nothing
+/// here decides when a width is out of date, which is the point of holding views rather than numbers.
 @MainActor
 final class CompactStripProbe {
     private let store: UsageStore
-    private let probe: NSHostingView<NotchCompactView>
+    private var probes: [CompactFit.Run: NSHostingView<NotchCompactView>] = [:]
+    /// The runs held, least recently asked for first.
+    private var asked: [CompactFit.Run] = []
+
+    /// How many runs are held at once. A fit that rests asks for two, and a crowded bar walks a ladder of a dozen
+    /// or so candidates (CompactFit.steps); past this the run asked for longest ago is let go and measured from
+    /// nothing if it comes up again.
+    static let held = 16
 
     init(store: UsageStore) {
         self.store = store
-        probe = NSHostingView(rootView: NotchCompactView(store: store, side: .leading,
-                                                        run: CompactFit.Run(style: .rings, readouts: 0 ..< 0, overflow: 0)))
     }
 
     /// The room one side of the notch takes for a run of readouts, drawn exactly as that side will draw it.
     func width(_ run: CompactFit.Run) -> CGFloat {
-        probe.rootView = NotchCompactView(store: store, side: .leading, run: run)
+        let probe: NSHostingView<NotchCompactView>
+        if let kept = probes[run] {
+            probe = kept
+            asked.removeAll { $0 == run }
+        } else {
+            probe = NSHostingView(rootView: NotchCompactView(store: store, side: .leading, run: run))
+            probes[run] = probe
+            if asked.count >= Self.held { probes[asked.removeFirst()] = nil }
+        }
+        asked.append(run)
         probe.layoutSubtreeIfNeeded()
         return probe.fittingSize.width
     }
+
+    /// For the tests: how many runs are held.
+    var heldCount: Int { probes.count }
 
     /// How many readouts there would be with nothing dropped.
     var toolCount: Int { store.compactTools(style: store.prefs.compactStyle).count }
