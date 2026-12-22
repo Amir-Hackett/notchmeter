@@ -40,12 +40,28 @@ actor CursorProvider: UsageProvider {
     private let history: CostHistory?
     /// Where the last export read is written down for the Cost card; the switch above is read from it too.
     private let defaults: UserDefaults
+    /// The last whole export this run read, and how long it stands before the whole range is asked for again.
+    /// Between whole reads only today's events are fetched and laid over it (`recordUsageEvents`): a busy seat's
+    /// 30 days are a dozen pages and more, and they were being fetched and parsed again on every poll and every
+    /// hook's refresh (6,557 events in 14 requests a minute on one seat, about 4 % of a core, 2026-12-22). The
+    /// whole read comes round again so a past day Cursor has since repriced or added to is not kept as it was.
+    private struct Export {
+        let readAt: Date
+        let start: Date
+        let today: Date
+        let teamId: Int
+        let events: [UsageEvent]
+    }
+    private var export: Export?
+    private let wholeExportEvery: TimeInterval
+    static let wholeExportEvery: TimeInterval = 3600
 
     init(session: URLSession? = nil,
          stateDatabase: URL = Paths.home.appendingPathComponent("Library/Application Support/Cursor/User/globalStorage/state.vscdb"),
          defaults: UserDefaults = .standard, readUsageEvents: (@Sendable () -> Bool)? = nil,
-         history: CostHistory? = CostHistory(tool: .cursor)) {
+         history: CostHistory? = CostHistory(tool: .cursor), wholeExportEvery: TimeInterval = CursorProvider.wholeExportEvery) {
         self.session = session
+        self.wholeExportEvery = wholeExportEvery
         self.stateDatabase = stateDatabase
         self.defaults = defaults
         self.readUsageEvents = readUsageEvents ?? ProviderOptIn.cursorUsageEvents.reader(defaults)
@@ -143,25 +159,54 @@ actor CursorProvider: UsageProvider {
         let thirty = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) ?? now
         let reach = now.addingTimeInterval(-Self.cycleReach)
         let start = cycleStart.map { min(thirty, max($0, reach)) } ?? thirty
-        var teamId = 0
-        if let (teamData, teamResponse) = try? await send(Self.teamsURL, cookie: cookie, body: Data("{}".utf8)),
-           teamResponse?.statusCode == 200, let found = Self.parseTeamId(teamData) {
-            teamId = found
+        let today = calendar.startOfDay(for: now)
+        // What the last whole read holds from before today still stands; only today is asked for again. Not
+        // across midnight, a change of range or the hour: those read the whole range.
+        let events: [UsageEvent]
+        if let held = export, held.start == start, held.today == today,
+           now.timeIntervalSince(held.readAt) < wholeExportEvery, now >= held.readAt {
+            guard let fresh = await readEvents(cookie: cookie, start: today, end: now, teamId: held.teamId) else { return nil }
+            // Only today's from the answer, in case the range was not honoured: a day counted twice is a made-up total.
+            events = fresh.filter { $0.timestamp >= today } + held.events.filter { $0.timestamp < today }
+        } else {
+            var teamId = 0
+            if let (teamData, teamResponse) = try? await send(Self.teamsURL, cookie: cookie, body: Data("{}".utf8)),
+               teamResponse?.statusCode == 200, let found = Self.parseTeamId(teamData) {
+                teamId = found
+            }
+            guard let whole = await readEvents(cookie: cookie, start: start, end: now, teamId: teamId) else { return nil }
+            events = whole
+            export = Export(readAt: now, start: start, today: today, teamId: teamId, events: whole)
         }
+        let total = events.reduce(0) { $0 + $1.costUSD }
+        CursorExportRead(readAt: now, events: events.count, costUSD: total).save(to: defaults)
+        guard !events.isEmpty else {
+            log.notice("Cursor usage events: none in the last 30 days")
+            return ([], start)
+        }
+        let days = Self.dayRecords(events, calendar: calendar)
+        history.record(days, existing: history.load(calendar: calendar), calendar: calendar)
+        log.notice("Cursor usage events: \(events.count) over \(days.count) days worth \(Money.dollars(total), privacy: .public)")
+        return (events, start)
+    }
+
+    /// The export's events between two moments, page by page; nil when a page failed, was refused or came back in
+    /// a shape this build cannot read, with the reason written down for the Cost card.
+    private func readEvents(cookie: String, start: Date, end: Date, teamId: Int) async -> [UsageEvent]? {
         var events: [UsageEvent] = []
         var page = 1
         while page <= Self.maxEventPages {
-            let body = Self.usageEventsRequestBody(start: start, end: now, teamId: teamId, page: page)
+            let body = Self.usageEventsRequestBody(start: start, end: end, teamId: teamId, page: page)
             guard let (data, response) = try? await send(Self.usageEventsURL, cookie: cookie, body: body) else {
                 log.error("Cursor usage events: the request failed on page \(page)")
-                CursorExportRead(readAt: now, problem: L("its usage export could not be fetched")).save(to: defaults)
+                CursorExportRead(readAt: end, problem: L("its usage export could not be fetched")).save(to: defaults)
                 return nil
             }
             guard response?.statusCode == 200 else {
                 // Silence here is what hid an empty Cost card: a refusal reads exactly like a month with no spend.
                 let status = response?.statusCode ?? 0
                 log.error("Cursor usage events: HTTP \(status) for team \(teamId)")
-                CursorExportRead(readAt: now, problem: L("cursor.com refused its usage export (HTTP %ld)", status)).save(to: defaults)
+                CursorExportRead(readAt: end, problem: L("cursor.com refused its usage export (HTTP %ld)", status)).save(to: defaults)
                 return nil
             }
             let parsed = Self.parseUsageEvents(data)
@@ -170,7 +215,7 @@ actor CursorProvider: UsageProvider {
             // card prints the problem, as it does for a refusal.
             guard parsed.recognised else {
                 log.error("Cursor usage events: page \(page) came back in a shape this build cannot read (\(data.count) bytes) for team \(teamId)")
-                CursorExportRead(readAt: now, problem: L("its usage export came back in a shape Notchmeter could not read")).save(to: defaults)
+                CursorExportRead(readAt: end, problem: L("its usage export came back in a shape Notchmeter could not read")).save(to: defaults)
                 return nil
             }
             let batch = parsed.events
@@ -186,16 +231,7 @@ actor CursorProvider: UsageProvider {
         if page > Self.maxEventPages {
             log.error("Cursor usage events: stopped after \(Self.maxEventPages) pages; the total is short")
         }
-        let total = events.reduce(0) { $0 + $1.costUSD }
-        CursorExportRead(readAt: now, events: events.count, costUSD: total).save(to: defaults)
-        guard !events.isEmpty else {
-            log.notice("Cursor usage events: none in the last 30 days for team \(teamId)")
-            return ([], start)
-        }
-        let days = Self.dayRecords(events, calendar: calendar)
-        history.record(days, existing: history.load(calendar: calendar), calendar: calendar)
-        log.notice("Cursor usage events: \(events.count) over \(days.count) days worth \(Money.dollars(total), privacy: .public)")
-        return (events, start)
+        return events
     }
 
     private func send(_ url: URL, cookie: String, body: Data? = nil) async throws -> (Data, HTTPURLResponse?) {

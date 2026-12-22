@@ -2335,9 +2335,12 @@ final class UsageStore {
     }
 
     /// A hook event's refresh of its own tool's meter: at once for a limit hit or a quota resume, otherwise at
-    /// most every `hookRefreshSpacing`.
+    /// most every `hookRefreshSpacing`. With another user at the Mac the spacing is the polling ceiling, as the
+    /// timer's is (PollingPolicy): a switched-out login's agents fire hooks all day, and each one was a read of
+    /// the meter every 30 seconds for a panel nobody could see.
     private func refreshAfterHook(_ tool: ToolID, urgent: Bool, now: Date) {
-        if urgent || (lastHookRefresh[tool].map({ now.timeIntervalSince($0) >= Self.hookRefreshSpacing }) ?? true) {
+        let spacing = sessionInactive ? PollingPolicy.ceiling : Self.hookRefreshSpacing
+        if urgent || (lastHookRefresh[tool].map({ now.timeIntervalSince($0) >= spacing }) ?? true) {
             lastHookRefresh[tool] = now
             refreshForHook(tool)
         } else {
