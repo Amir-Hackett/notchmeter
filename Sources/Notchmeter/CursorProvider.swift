@@ -47,6 +47,8 @@ actor CursorProvider: UsageProvider {
     /// whole read comes round again so a past day Cursor has since repriced or added to is not kept as it was.
     private struct Export {
         let readAt: Date
+        /// Whose export it is: another account signed in to the editor is another export, read whole.
+        let userID: String
         let start: Date
         let today: Date
         let teamId: Int
@@ -119,7 +121,7 @@ actor CursorProvider: UsageProvider {
             // or stale, and the ring would read $0 against a usual day. A seat whose cycle figures carried a real
             // included fraction fails the second test by itself, so the vendor's figure leads and the usual-day
             // heuristic stays for seats nothing else meters (pinned in CursorSpendTests).
-            guard let export = await recordUsageEvents(cookie: cookie, cycleStart: cycleStart) else { return reading }
+            guard let export = await recordUsageEvents(cookie: cookie, userID: userID, cycleStart: cycleStart) else { return reading }
             // A seat Cursor publishes no cycle figure for at all still has one in its export: the events since the
             // cycle began, at the cost Cursor gave each (`withCycleSpend`).
             reading = reading.with(windows: Self.withCycleSpend(reading.windows, events: export.events, from: export.start, cycleStart: cycleStart))
@@ -153,7 +155,7 @@ actor CursorProvider: UsageProvider {
     /// daily-totals file is current; nil when it was not. The read begins thirty local days back, or at the start
     /// of the billing cycle when that is earlier (a cycle of 31 days, on its last day), so the cycle's own sum
     /// (`withCycleSpend`) is never short of its first day; never further than `cycleReach` days.
-    private func recordUsageEvents(cookie: String, cycleStart: Date? = nil, now: Date = Date()) async -> (events: [UsageEvent], start: Date)? {
+    private func recordUsageEvents(cookie: String, userID: String, cycleStart: Date? = nil, now: Date = Date()) async -> (events: [UsageEvent], start: Date)? {
         guard let history else { return nil }
         let calendar = Calendar.current
         let thirty = calendar.date(byAdding: .day, value: -29, to: calendar.startOfDay(for: now)) ?? now
@@ -161,9 +163,9 @@ actor CursorProvider: UsageProvider {
         let start = cycleStart.map { min(thirty, max($0, reach)) } ?? thirty
         let today = calendar.startOfDay(for: now)
         // What the last whole read holds from before today still stands; only today is asked for again. Not
-        // across midnight, a change of range or the hour: those read the whole range.
+        // across midnight, a change of range or of account, or the hour: those read the whole range.
         let events: [UsageEvent]
-        if let held = export, held.start == start, held.today == today,
+        if let held = export, held.userID == userID, held.start == start, held.today == today,
            now.timeIntervalSince(held.readAt) < wholeExportEvery, now >= held.readAt {
             guard let fresh = await readEvents(cookie: cookie, start: today, end: now, teamId: held.teamId) else { return nil }
             // Only today's from the answer, in case the range was not honoured: a day counted twice is a made-up total.
@@ -176,7 +178,7 @@ actor CursorProvider: UsageProvider {
             }
             guard let whole = await readEvents(cookie: cookie, start: start, end: now, teamId: teamId) else { return nil }
             events = whole
-            export = Export(readAt: now, start: start, today: today, teamId: teamId, events: whole)
+            export = Export(readAt: now, userID: userID, start: start, today: today, teamId: teamId, events: whole)
         }
         let total = events.reduce(0) { $0 + $1.costUSD }
         CursorExportRead(readAt: now, events: events.count, costUSD: total).save(to: defaults)

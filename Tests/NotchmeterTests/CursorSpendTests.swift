@@ -79,8 +79,10 @@ import Testing
     """#.utf8)
 
     /// A session token the provider will accept: an unexpired JWT whose subject carries the user id.
-    static var token: String {
-        let payload = #"{"sub":"auth0|user_01ABC","exp":4102444800}"#
+    static var token: String { token(user: "user_01ABC") }
+
+    static func token(user: String) -> String {
+        let payload = #"{"sub":"auth0|\#(user)","exp":4102444800}"#
         let encoded = Data(payload.utf8).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return "eyJhbGciOiJIUzI1NiJ9.\(encoded).signature"
@@ -219,6 +221,24 @@ import Testing
         let export = Self.events([(offset: -3600, cents: 250, model: "gpt-5")])
         try await withCursor("whole", wholeExportEvery: 0, answer: Self.answering { _ in (200, export) }) { provider, _, _, exchange in
             _ = try await provider.fetch()
+            _ = try await provider.fetch()
+            let asks = exchange.asks.filter { $0.url == CursorProvider.usageEventsURL }
+            #expect(asks.count == 2)
+            #expect(asks.first?.start == asks.last?.start)
+            #expect(exchange.asks.filter { $0.url == CursorProvider.teamsURL }.count == 2)
+        }
+    }
+
+    /// The held export belongs to the account that read it: another account signed in to the editor has its own
+    /// 30 days, and laying its today over the first account's earlier days would be a total nobody spent.
+    @Test func anotherAccountSignedInReadsTheWholeRangeAgain() async throws {
+        let export = Self.events([(offset: -3600, cents: 250, model: "gpt-5")])
+        try await withCursor("account", answer: Self.answering { _ in (200, export) }) { provider, _, _, exchange in
+            _ = try await provider.fetch()
+            var handle: OpaquePointer?
+            #expect(sqlite3_open(provider.stateDatabase.path, &handle) == SQLITE_OK)
+            sqlite3_exec(handle, "UPDATE ItemTable SET value = '\(Self.token(user: "user_02XYZ"))' WHERE key = 'cursorAuth/accessToken';", nil, nil, nil)
+            sqlite3_close(handle)
             _ = try await provider.fetch()
             let asks = exchange.asks.filter { $0.url == CursorProvider.usageEventsURL }
             #expect(asks.count == 2)
