@@ -779,6 +779,23 @@ import UserNotifications
         #expect(reads == [.claude], "a second stop inside the spacing waits its turn")
     }
 
+    /// With another user at the Mac a stop reads the meter no more often than the timer would (PollingPolicy's
+    /// ceiling): a switched-out login's agents stop all day, and each read was for a panel nobody could see.
+    @MainActor @Test func aStopWhileAnotherUserIsInFrontWaitsOutThePollingCeiling() {
+        let suite = "NotchmeterTests.hookRefreshSwitchedOut"
+        let (store, defaults) = store(suite, providers: [InstalledProvider()])
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var reads: [ToolID] = []
+        store.refreshForHook = { reads.append($0) }
+        store.setSessionInactive(true)
+        store.hookReceived(message("Stop"), now: t0)
+        #expect(reads == [.claude])
+        store.hookReceived(message("Stop"), now: t0.addingTimeInterval(UsageStore.hookRefreshSpacing + 1))
+        #expect(reads == [.claude], "the 30-second spacing is for someone watching")
+        store.hookReceived(message("Stop"), now: t0.addingTimeInterval(PollingPolicy.ceiling + 1))
+        #expect(reads == [.claude, .claude])
+    }
+
     /// A batch boundary arrives with every model step: it changes the session's clock, which nothing prints, so it
     /// is published at most once a minute unless it changes something else; and no in-turn event reads the meter.
     @MainActor @Test func aBatchThatChangesNothingButTheClockIsNotPublished() {

@@ -19,6 +19,8 @@ import Testing
             let url: URL
             let origin: String?
             let page: Int?
+            /// The export's `startDate`, in epoch milliseconds as the request states it.
+            var start: String? = nil
         }
 
         var answer: @Sendable (URL, Int) -> (Int, Data) = { _, _ in (200, Data("{}".utf8)) }
@@ -61,7 +63,8 @@ import Testing
         override func startLoading() {
             let object = try? JSONSerialization.jsonObject(with: Self.body(of: request)) as? [String: Any]
             let page = (object?["page"] as? Int) ?? 1
-            Self.exchange.record(Exchange.Ask(url: request.url!, origin: request.value(forHTTPHeaderField: "Origin"), page: page))
+            Self.exchange.record(Exchange.Ask(url: request.url!, origin: request.value(forHTTPHeaderField: "Origin"), page: page,
+                                              start: object?["startDate"] as? String))
             let (status, data) = Self.exchange.answer(request.url!, page)
             let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -76,8 +79,10 @@ import Testing
     """#.utf8)
 
     /// A session token the provider will accept: an unexpired JWT whose subject carries the user id.
-    static var token: String {
-        let payload = #"{"sub":"auth0|user_01ABC","exp":4102444800}"#
+    static var token: String { token(user: "user_01ABC") }
+
+    static func token(user: String) -> String {
+        let payload = #"{"sub":"auth0|\#(user)","exp":4102444800}"#
         let encoded = Data(payload.utf8).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
         return "eyJhbGciOiJIUzI1NiJ9.\(encoded).signature"
@@ -101,7 +106,7 @@ import Testing
 
     /// The provider as the app builds it: a session and a state database of our own, and no usage-events switch
     /// passed in, so it has to find the setting itself.
-    func withCursor(_ name: String, usageEvents: Bool? = nil,
+    func withCursor(_ name: String, usageEvents: Bool? = nil, wholeExportEvery: TimeInterval = CursorProvider.wholeExportEvery,
                     answer: @escaping @Sendable (URL, Int) -> (Int, Data),
                     _ body: (CursorProvider, CostHistory, UserDefaults, Exchange) async throws -> Void) async throws {
         let fm = FileManager.default
@@ -127,7 +132,7 @@ import Testing
         configuration.protocolClasses = [StubProtocol.self]
         let history = CostHistory(url: dir.appendingPathComponent("daily-history-v1.jsonl"), tool: .cursor)
         let provider = CursorProvider(session: URLSession(configuration: configuration), stateDatabase: database,
-                                      defaults: defaults, history: history)
+                                      defaults: defaults, history: history, wholeExportEvery: wholeExportEvery)
         try await body(provider, history, defaults, exchange)
     }
 
@@ -179,6 +184,66 @@ import Testing
             // for the reason CostBreakdownTests gives.
             let drift = abs(cursorFirst.totals(.today).cost - claudeFirst.totals(.today).cost)
             #expect(drift < 1e-9)
+        }
+    }
+
+    /// A busy seat's 30 days are a dozen pages, and every poll fetched and parsed all of them again (14 requests a
+    /// minute on one seat, 2026-12-22). After one whole read the next asks for today alone and lays it over the
+    /// days already held: the earlier day stands though the second answer leaves it out, and the team is not asked
+    /// for again.
+    @Test func aSecondReadAsksForTodayAloneAndKeepsTheDaysBeforeIt() async throws {
+        let whole = Self.events([(offset: -3600, cents: 250, model: "gpt-5"), (offset: -26 * 3600.0, cents: 300, model: "gpt-5")])
+        let todayOnly = Self.events([(offset: -1800, cents: 50, model: "gpt-5"), (offset: -3600, cents: 250, model: "gpt-5")])
+        try await withCursor("tail", answer: Self.answering { _ in (200, whole) }) { provider, history, defaults, exchange in
+            _ = try await provider.fetch()
+            #expect(CursorExportRead.load(from: defaults)?.events == 2)
+            exchange.answer = Self.answering { _ in (200, todayOnly) }
+            _ = try await provider.fetch()
+
+            let calendar = Calendar.current
+            let today = calendar.startOfDay(for: Date())
+            let asks = exchange.asks.filter { $0.url == CursorProvider.usageEventsURL }
+            #expect(asks.count == 2)
+            #expect(asks.last?.start == String(Int(today.timeIntervalSince1970 * 1000)), "the second read begins today")
+            #expect(asks.first?.start != asks.last?.start)
+            #expect(exchange.asks.filter { $0.url == CursorProvider.teamsURL }.count == 1)
+            #expect(CursorExportRead.load(from: defaults)?.events == 3)
+            let days = history.load(calendar: calendar)
+            let yesterday = calendar.startOfDay(for: Self.midday.addingTimeInterval(-26 * 3600))
+            #expect(abs((days[today]?.cost ?? 0) - 3.0) < 1e-9)
+            #expect(abs((days[yesterday]?.cost ?? 0) - 3.0) < 1e-9)
+        }
+    }
+
+    /// The whole range comes round again once the held export is old enough, so a past day Cursor has since
+    /// changed is not kept as it was first read.
+    @Test func theWholeRangeIsReadAgainOnceTheHeldExportIsOld() async throws {
+        let export = Self.events([(offset: -3600, cents: 250, model: "gpt-5")])
+        try await withCursor("whole", wholeExportEvery: 0, answer: Self.answering { _ in (200, export) }) { provider, _, _, exchange in
+            _ = try await provider.fetch()
+            _ = try await provider.fetch()
+            let asks = exchange.asks.filter { $0.url == CursorProvider.usageEventsURL }
+            #expect(asks.count == 2)
+            #expect(asks.first?.start == asks.last?.start)
+            #expect(exchange.asks.filter { $0.url == CursorProvider.teamsURL }.count == 2)
+        }
+    }
+
+    /// The held export belongs to the account that read it: another account signed in to the editor has its own
+    /// 30 days, and laying its today over the first account's earlier days would be a total nobody spent.
+    @Test func anotherAccountSignedInReadsTheWholeRangeAgain() async throws {
+        let export = Self.events([(offset: -3600, cents: 250, model: "gpt-5")])
+        try await withCursor("account", answer: Self.answering { _ in (200, export) }) { provider, _, _, exchange in
+            _ = try await provider.fetch()
+            var handle: OpaquePointer?
+            #expect(sqlite3_open(provider.stateDatabase.path, &handle) == SQLITE_OK)
+            sqlite3_exec(handle, "UPDATE ItemTable SET value = '\(Self.token(user: "user_02XYZ"))' WHERE key = 'cursorAuth/accessToken';", nil, nil, nil)
+            sqlite3_close(handle)
+            _ = try await provider.fetch()
+            let asks = exchange.asks.filter { $0.url == CursorProvider.usageEventsURL }
+            #expect(asks.count == 2)
+            #expect(asks.first?.start == asks.last?.start)
+            #expect(exchange.asks.filter { $0.url == CursorProvider.teamsURL }.count == 2)
         }
     }
 

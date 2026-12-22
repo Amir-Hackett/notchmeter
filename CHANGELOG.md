@@ -2,6 +2,17 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.41](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.41) — 2026-12-22
+
+### Cursor
+
+- **Reading Cursor's spend costs much less on a busy seat.** With *Also read Cursor's usage events* on, every read of Cursor's meter downloaded the last 30 days of usage events again and worked through all of them. On one seat with 6,557 events that was about 14 requests to cursor.com a minute and about 4% of a core, all day. Notchmeter now reads the 30 days once, then asks only for today's events and adds them to the days it already has. The whole 30 days are read again every hour, at midnight, and when the billing cycle changes.
+- **A change Cursor makes to an earlier day can take up to an hour to show on the Cost card.** Today's spend is still read every time.
+
+### Under the hood
+
+- **With another user at the Mac, a finished turn reads the meter at most every 15 minutes.** A turn ending used to read its assistant's meter as often as every 30 seconds, even from a login that was switched out, where the timer already slows to 15 minutes. A limit hit or a quota resume is still read at once.
+
 ## [0.9.40](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.40) — 2026-12-09
 
 ### Under the hood
