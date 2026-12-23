@@ -50,7 +50,12 @@ jobs:
     name: ${{ github.ref_name }}
     # Stable tags only. A beta (v0.2.0-beta.1) is published by hand, docs/release.md "Each release", because its
     # appcast item has to be merged into the current stable release's feed, which this job does not do.
-    if: ${{ !contains(github.ref_name, '-') }}
+    # always(): a needed job that GitHub cancels is not a failed one, so continue-on-error above does not cover it
+    # and this job would be skipped. That is what happened to v0.9.41: no macOS 26 runner was ever assigned to the
+    # icon job, seven times over, and nothing was built. With always() the release goes out on the hand-drawn .icns,
+    # as it does when the icon job fails. The cost: an ordinary cancel no longer reliably stops this job. To stop a
+    # release, force-cancel the run: gh api -X POST repos/{owner}/{repo}/actions/runs/<run id>/force-cancel
+    if: ${{ always() && !contains(github.ref_name, '-') }}
     runs-on: macos-15
     # A normal run takes about twelve minutes, notarisation included; this only stops a stalled step holding the
     # runner for GitHub's six hours.
@@ -60,7 +65,7 @@ jobs:
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       # The car the macOS 26 job compiled, when it got one. scripts/build.sh ignores a path with nothing at it, so
-      # a skipped or failed icon job leaves the release carrying the hand-drawn .icns alone.
+      # a skipped, failed or cancelled icon job leaves the release carrying the hand-drawn .icns alone.
       ICON_ASSETS_CAR: ${{ github.workspace }}/build/icon-prebuilt/Assets.car
     steps:
       - uses: actions/checkout@v5
