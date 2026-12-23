@@ -53,8 +53,8 @@ jobs:
     # always(): a needed job that GitHub cancels is not a failed one, so continue-on-error above does not cover it
     # and this job would be skipped. That is what happened to v0.9.41: no macOS 26 runner was ever assigned to the
     # icon job, seven times over, and nothing was built. With always() the release goes out on the hand-drawn .icns,
-    # as it does when the icon job fails. The cost: cancelling the run before this job starts no longer stops it,
-    # so cancel a second time once it is running.
+    # as it does when the icon job fails. The cost: an ordinary cancel no longer reliably stops this job. To stop a
+    # release, force-cancel the run: gh api -X POST repos/{owner}/{repo}/actions/runs/<run id>/force-cancel
     if: ${{ always() && !contains(github.ref_name, '-') }}
     runs-on: macos-15
     # A normal run takes about twelve minutes, notarisation included; this only stops a stalled step holding the
