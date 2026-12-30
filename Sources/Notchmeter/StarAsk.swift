@@ -15,10 +15,20 @@ enum StarAsk {
     static let wait: TimeInterval = 24 * 3600
 
     /// `answered` is when a request was first answered from the notch. `busy` is anything on the panel that is
-    /// waiting on the reader, and `hidden` a screen that is being shared.
-    static func due(answered: Date?, asked: Bool, busy: Bool, hidden: Bool, now: Date) -> Bool {
-        guard let answered, !asked, !busy, !hidden else { return false }
-        return now.timeIntervalSince(answered) >= wait
+    /// waiting on the reader, and `hidden` a screen that is being shared, which is looked into only once the rest has
+    /// said yes.
+    static func due(answered: Date?, asked: Bool, busy: Bool, hidden: @autoclosure () -> Bool, now: Date) -> Bool {
+        guard let answered, !asked, !busy, now.timeIntervalSince(answered) >= wait else { return false }
+        return !hidden()
+    }
+
+    /// Only an opening the reader made is asked on. Always open puts the panel up by itself, at launch and after every
+    /// change to a setting, and a notice, a card or a glance is the app's own doing.
+    static func mayAsk(on cause: PanelCause) -> Bool {
+        switch cause {
+        case .dwell, .click, .swipe, .hotkey: true
+        default: false
+        }
     }
 }
 

@@ -4,7 +4,8 @@ import Observation
 /// Whether something is capturing the screen (Zoom, Meet, QuickTime, Screen Sharing). The window server's
 /// `SLSIsScreenWatcherPresent` answers it directly and is resolved with dlsym; when that symbol is gone the public
 /// `CGSessionCopyCurrentDictionary` key `CGSSessionScreenIsShared` stands in (it covers screen sharing, not local
-/// recording). Polled every five seconds only while the privacy setting is on.
+/// recording). Polled every five seconds only while the privacy setting is on; the one
+/// ask for a star looks for itself (`UsageStore.screenIsShared`).
 enum ScreenCapture {
     private typealias WatcherPresent = @convention(c) () -> UInt8
 

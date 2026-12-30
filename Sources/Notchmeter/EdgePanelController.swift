@@ -43,6 +43,8 @@ final class EdgePanelController: NSObject, PanelPresenting {
     /// window a scroll moved a ring to.
     private let ringTargets = RingTargets()
     private let ringLabel = RingLabelPresenter()
+    /// See NotchController.panelID.
+    private let panelID: UUID
 
     init(edge: PanelEdge, screen: NSScreen, store: UsageStore, prefs: Preferences, actions: NotchActions) {
         self.edge = edge
@@ -51,14 +53,16 @@ final class EdgePanelController: NSObject, PanelPresenting {
         self.store = store
         self.prefs = prefs
         self.actions = actions
+        let panelID = UUID()
+        self.panelID = panelID
         self.menu = OptionsMenu(prefs: prefs, actions: actions)
         panel = EdgePanel(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         host = FirstMouseHostingView(rootView: EdgePanelRoot(store: store, prefs: prefs, actions: actions, edge: edge, screen: screen,
-                                                     arrangement: .empty))
+                                                     arrangement: .empty, panelID: panelID))
         notchProbe = NSHostingView(rootView: EdgeNotch(store: store, edge: edge, flush: false))
-        cardProbe = NSHostingView(rootView: EdgePanelCard(store: store, prefs: prefs, actions: actions, screen: screen))
-        contentProbe = NSHostingView(rootView: NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, edgeCard: true))
+        cardProbe = NSHostingView(rootView: EdgePanelCard(store: store, prefs: prefs, actions: actions, screen: screen, panelID: panelID))
+        contentProbe = NSHostingView(rootView: NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, edgeCard: true, panelID: panelID))
         hover = HoverDriver(mode: prefs.visibility.hoverMode, dwell: prefs.hoverDelay)
         super.init()
 
@@ -136,7 +140,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
     var expandedIntrinsicContentSize: CGSize { measuredContentSize(unclamped: true) }
 
     private func measuredContentSize(unclamped: Bool) -> CGSize {
-        contentProbe.rootView = NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, unclamped: unclamped, edgeCard: true)
+        contentProbe.rootView = NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, unclamped: unclamped, edgeCard: true, panelID: panelID)
         contentProbe.layoutSubtreeIfNeeded()
         return contentProbe.fittingSize
     }
@@ -157,6 +161,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
         suppressedForFullScreen = hide
         guard hide else { return true }
         hover.stop()
+        store.endStarAsk(on: panelID)
         panel.orderOut(nil)
         return false
     }
@@ -222,6 +227,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
 
     func hide() async {
         hover.stop()
+        store.endStarAsk(on: panelID)
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -258,7 +264,8 @@ final class EdgePanelController: NSObject, PanelPresenting {
         switch output {
         case .expand:
             expanded = true
-            store.panelOpens()
+            // Ordered out for a full-screen app, or on another Space, it opens unseen.
+            if panel.isVisible, !hover.isOffScreen() { store.panelOpens(panelID, cause: cause) }
             if !hover.isOffScreen() { store.refreshAll(force: false) }
         case .collapse:
             expanded = false
@@ -266,7 +273,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
             store.attentionNotice = nil
             store.promptFocus = nil
             // The card is taken off in this turn (`layout`).
-            store.panelClosed()
+            store.panelClosed(panelID)
         case .none:
             return
         }
@@ -343,7 +350,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
         let flush = Self.reachesTheGlass(edge: edge, area: area, chrome: chrome, bounds: screen.frame)
         notchProbe.rootView = EdgeNotch(store: store, edge: edge, flush: flush)
         notchProbe.layoutSubtreeIfNeeded()
-        cardProbe.rootView = EdgePanelCard(store: store, prefs: prefs, actions: actions, screen: screen)
+        cardProbe.rootView = EdgePanelCard(store: store, prefs: prefs, actions: actions, screen: screen, panelID: panelID)
         cardProbe.layoutSubtreeIfNeeded()
         let notch = NSSize(width: notchProbe.fittingSize.width.rounded(.up), height: notchProbe.fittingSize.height.rounded(.up))
         let card = NSSize(width: cardProbe.fittingSize.width.rounded(.up), height: cardProbe.fittingSize.height.rounded(.up))
@@ -432,7 +439,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
     }
 
     private func root(_ arrangement: EdgeArrangement) -> EdgePanelRoot {
-        EdgePanelRoot(store: store, prefs: prefs, actions: actions, edge: edge, screen: screen, arrangement: arrangement, ringTargets: ringTargets)
+        EdgePanelRoot(store: store, prefs: prefs, actions: actions, edge: edge, screen: screen, arrangement: arrangement, panelID: panelID, ringTargets: ringTargets)
     }
 
     /// How far a top or bottom bar stands off its edge, and how far a side stands off when it has had to give the
@@ -566,7 +573,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
                  // budget is set, and monthlyBudgetUSD reads it only while one is.
                  prefs.monthlyBudgetUSD, prefs.currencyConversion, prefs.sessionsCard, prefs.jumpToTerminal, store.panelOpenedForPrompt,
                  store.attentionNotice?.session.id, store.hooksInstalled, store.openCodePluginInstalled, store.openSessionLists, store.planPreviews, store.promptFocus,
-                 store.unfoldedSuggestions, store.showsStarAsk, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent,
+                 store.unfoldedSuggestions, store.showsStarAsk(on: panelID), prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent,
                  prefs.usageStyle, prefs.hourClock, prefs.sessionRows, prefs.sessionRowLead)
             layout(animated: false)
             hover.dwell = prefs.hoverDelay
@@ -627,6 +634,7 @@ struct EdgePanelRoot: View {
     let edge: PanelEdge
     let screen: NSScreen
     let arrangement: EdgePanelController.EdgeArrangement
+    let panelID: UUID
     /// The presenter's registry for scroll-to-retarget, handed to the readouts through the environment.
     var ringTargets: RingTargets? = nil
 
@@ -648,7 +656,7 @@ struct EdgePanelRoot: View {
                             y: arrangement.frame.midY - arrangement.notch.midY)
             }
             if !arrangement.panel.isNull {
-                EdgePanelCard(store: store, prefs: prefs, actions: actions, screen: screen, entrance: true)
+                EdgePanelCard(store: store, prefs: prefs, actions: actions, screen: screen, panelID: panelID, entrance: true)
                     .frame(width: arrangement.panel.width, height: arrangement.panel.height)
                     .offset(x: arrangement.panel.midX - arrangement.frame.midX,
                             y: arrangement.frame.midY - arrangement.panel.midY)
@@ -671,12 +679,13 @@ struct EdgePanelCard: View {
     let prefs: Preferences
     let actions: NotchActions
     let screen: NSScreen
+    let panelID: UUID
     /// True for the card on screen, which staggers its parts in (PanelMotion); the probe that measures it does not.
     var entrance = false
 
     var body: some View {
         let look = PanelLook.current(prefs, edgeCard: true)
-        NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, entrance: entrance, edgeCard: true)
+        NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, entrance: entrance, edgeCard: true, panelID: panelID)
             .padding(.vertical, 6)
             // Paper's sheet sits in a frame of the card's black, as it sits in the notch's (PaperSheet): the six
             // points above and below are already there, so the sides take the same.

@@ -8,15 +8,17 @@ import Testing
     init() { Localization.use(language: "en") }
 
     let day: TimeInterval = 24 * 3600
+    let panel = UUID()
 
-    func withStore(_ name: String, _ body: (UsageStore, UserDefaults, String) throws -> Void) throws {
+    func withStore(_ name: String, _ body: @MainActor (UsageStore, UserDefaults, String) async throws -> Void) async throws {
         let suite = "NotchmeterTests.StarAsk.\(name)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = UsageStore(prefs: Preferences(defaults: defaults), providers: [], cache: ReadingCache(defaults: defaults), defaults: defaults,
                                drainLog: nil, reportFile: nil)
-        try body(store, defaults, suite)
+        store.screenIsShared = { false }
+        try await body(store, defaults, suite)
     }
 
     /// Puts a request on the notch and gives `decision` for it.
@@ -40,8 +42,8 @@ import Testing
         #expect(!due(answered: now.addingTimeInterval(-day), hidden: true))
     }
 
-    @Test func onlyAnAnswerThatReachedTheAssistantCounts() throws {
-        try withStore("signal") { store, _, _ in
+    @Test func onlyAnAnswerThatReachedTheAssistantCounts() async throws {
+        try await withStore("signal") { store, _, _ in
             let now = Date()
             try answer(store, .pass, now: now)
             #expect(store.prefs.firstAnswerAt == nil, "handing a request back is not answering it")
@@ -54,15 +56,15 @@ import Testing
         }
     }
 
-    @Test func oneOpeningShowsItAndNoOtherEverDoes() throws {
-        try withStore("once") { store, defaults, suite in
+    @Test func oneOpeningShowsItAndNoOtherEverDoes() async throws {
+        try await withStore("once") { store, defaults, suite in
             store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
-            store.panelOpens()
-            #expect(store.showsStarAsk)
-            store.panelClosed()
-            #expect(!store.showsStarAsk)
-            store.panelOpens()
-            #expect(!store.showsStarAsk, "closing the panel unanswered is an answer")
+            store.panelOpens(panel, cause: .click)
+            #expect(store.showsStarAsk(on: panel))
+            store.panelClosed(panel)
+            #expect(!store.showsStarAsk(on: panel))
+            store.panelOpens(panel, cause: .click)
+            #expect(!store.showsStarAsk(on: panel), "closing the panel unanswered is an answer")
             #expect(Preferences(defaults: defaults).starAsked, "nor after a restart")
             Preferences.resetAll(defaults: defaults, bundleIdentifier: suite)
             let reset = Preferences(defaults: defaults)
@@ -71,35 +73,96 @@ import Testing
         }
     }
 
-    @Test func aClickOnTheCrossEndsIt() throws {
-        try withStore("dismiss") { store, _, _ in
+    @Test func aClickOnTheCrossEndsIt() async throws {
+        try await withStore("dismiss") { store, _, _ in
             store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
-            store.panelOpens()
+            store.panelOpens(panel, cause: .click)
             store.dismissStarAsk()
-            #expect(!store.showsStarAsk)
+            #expect(!store.showsStarAsk(on: panel))
             #expect(store.prefs.starAsked)
         }
     }
 
-    @Test func aWaitingRequestKeepsItOffThePanel() throws {
-        try withStore("waiting") { store, _, _ in
+    @Test func aWaitingRequestKeepsItOffThePanel() async throws {
+        try await withStore("waiting") { store, _, _ in
             let now = Date()
             store.prefs.firstAnswerAt = now.addingTimeInterval(-2 * day)
             let (reply, peer) = try StoreDecisions.pair()
             defer { close(peer) }
             store.hookReceived(HookSocketDecisions.request("r1"), now: now, reply: reply)
-            store.panelOpens()
-            #expect(!store.showsStarAsk)
+            store.panelOpens(panel, cause: .click)
+            #expect(!store.showsStarAsk(on: panel))
             #expect(!store.prefs.starAsked, "an opening that could not show it has not spent it")
             store.decide("r1", .allow)
-            store.panelOpens()
-            #expect(store.showsStarAsk)
+            store.panelOpens(panel, cause: .click)
+            #expect(store.showsStarAsk(on: panel))
 
             let (second, other) = try StoreDecisions.pair()
             defer { close(other) }
             store.hookReceived(HookSocketDecisions.request("r2"), now: Date(), reply: second)
-            #expect(!store.showsStarAsk, "a request that arrives while it is up takes its place")
+            #expect(!store.showsStarAsk(on: panel), "a request that arrives while it is up takes its place")
             store.decide("r2", .pass)
+        }
+    }
+
+    /// Always open puts the panel up by itself, and a notice or a glance is the app's doing: none of them spends it.
+    @Test func onlyAnOpeningTheReaderMadeIsAskedOn() async throws {
+        try await withStore("causes") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            for cause in [PanelCause.always, .glance, .notification, .cursorCard, .launch] {
+                store.panelOpens(panel, cause: cause)
+                #expect(!store.showsStarAsk(on: panel), "\(cause.rawValue)")
+            }
+            #expect(!store.prefs.starAsked)
+            store.panelOpens(panel, cause: .hotkey)
+            #expect(store.showsStarAsk(on: panel))
+        }
+    }
+
+    /// With a panel open on two displays it is on the one whose opening earned it, and closing that one ends it
+    /// though the other is still open.
+    @Test func itBelongsToOnePanel() async throws {
+        try await withStore("displays") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            store.panelIsOpen = { true }
+            let other = UUID()
+            store.panelOpens(panel, cause: .click)
+            store.panelOpens(other, cause: .hotkey)
+            #expect(store.showsStarAsk(on: panel))
+            #expect(!store.showsStarAsk(on: other))
+            #expect(!store.showsStarAsk(on: nil), "nor in a picture of the panel")
+            store.panelClosed(other)
+            #expect(store.showsStarAsk(on: panel))
+            store.panelClosed(panel)
+            #expect(!store.showsStarAsk(on: panel))
+        }
+    }
+
+    /// The same panel opened again before its close had finished is another opening.
+    @Test func anOvertakenCloseDoesNotShowItTwice() async throws {
+        try await withStore("overtaken") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            store.panelOpens(panel, cause: .click)
+            store.panelOpens(panel, cause: .click)
+            #expect(!store.showsStarAsk(on: panel))
+        }
+    }
+
+    /// `screenCaptured` says no here, as it always does with *Hide figures while screen sharing* off.
+    @Test func aSharedScreenIsLookedForWithThePrivacySwitchOff() async throws {
+        try await withStore("shared") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            store.screenIsShared = { true }
+            store.panelOpens(panel, cause: .click)
+            #expect(!store.showsStarAsk(on: panel))
+            #expect(!store.prefs.starAsked, "and it is not spent")
+            #expect(!store.screenCaptured)
+            store.screenIsShared = { false }
+            store.panelOpens(panel, cause: .click)
+            #expect(store.showsStarAsk(on: panel))
+            store.screenIsShared = { true }
+            await store.watchStarAsk(every: .milliseconds(1))
+            #expect(!store.showsStarAsk(on: panel), "a share that begins while it is up takes it away")
         }
     }
 

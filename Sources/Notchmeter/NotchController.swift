@@ -414,6 +414,8 @@ final class NotchController: NSObject, PanelPresenting {
     private let menu: OptionsMenu
     private let notch: DynamicNotch<NotchExpandedView, NotchCompactView, NotchCompactView>
     private let dropHook: DropHook
+    /// This panel's own, new with every controller, so nothing kept for one outlives it (UsageStore.starAskPanel).
+    let panelID: UUID
     private let leadingProbe: NSHostingView<NotchCompactView>
     private let trailingProbe: NSHostingView<NotchCompactView>
     private let expandedProbe: NSHostingView<NotchExpandedView>
@@ -462,6 +464,8 @@ final class NotchController: NSObject, PanelPresenting {
         self.store = store
         self.prefs = prefs
         self.actions = actions
+        let panelID = UUID()
+        self.panelID = panelID
         self.menu = OptionsMenu(prefs: prefs, actions: actions)
         let targets = ringTargets
         let leaving = leaving
@@ -470,7 +474,7 @@ final class NotchController: NSObject, PanelPresenting {
         // `self` before `super.init`.
         let drops = DropHook()
         notch = DynamicNotch(hoverBehavior: [.increaseShadow], style: .notch) {
-            NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, entrance: true, leaving: leaving)
+            NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, entrance: true, leaving: leaving, panelID: panelID)
         } compactLeading: {
             NotchCompactView(store: store, side: .leading, openNews: { actions.openNews($0) }, ringTargets: targets, peekRoom: room,
                              dragEntered: { drops.controller?.dragEntered() }, dropFiles: { drops.controller?.dropped($0) })
@@ -483,7 +487,7 @@ final class NotchController: NSObject, PanelPresenting {
         dropCatcher.dropped = { drops.controller?.dropped($0) }
         leadingProbe = NSHostingView(rootView: NotchCompactView(store: store, side: .leading, peekRoom: room))
         trailingProbe = NSHostingView(rootView: NotchCompactView(store: store, side: .trailing, peekRoom: room))
-        expandedProbe = NSHostingView(rootView: NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen))
+        expandedProbe = NSHostingView(rootView: NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, panelID: panelID))
         hover = HoverDriver(mode: prefs.visibility.hoverMode, dwell: prefs.hoverDelay)
         super.init()
         dropHook.controller = self
@@ -564,8 +568,8 @@ final class NotchController: NSObject, PanelPresenting {
         PanelScrollReader(window: window, notch: Self.notchRect(on: screen),
                           titleInset: NotchExpandedView.titleInset(density: prefs.density))
     }
-    var expandedContentSize: CGSize { fittingSize(expandedProbe, NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen)) }
-    var expandedIntrinsicContentSize: CGSize { fittingSize(expandedProbe, NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, unclamped: true)) }
+    var expandedContentSize: CGSize { fittingSize(expandedProbe, NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, panelID: panelID)) }
+    var expandedIntrinsicContentSize: CGSize { fittingSize(expandedProbe, NotchExpandedView(store: store, prefs: prefs, actions: actions, screen: screen, unclamped: true, panelID: panelID)) }
 
     func show() {
         // Asked again with a full-screen app already up: the shortcut, an exception or the preference may have
@@ -641,6 +645,7 @@ final class NotchController: NSObject, PanelPresenting {
         placeDropCatcher()
         guard hide else { return true }
         hover.stop()
+        store.endStarAsk(on: panelID)
         // Drive the notch to hidden rather than ordering its window out: it early-returns from a transition
         // into the state it believes it is already in, so a window ordered out behind its back would never
         // come back.
@@ -695,6 +700,7 @@ final class NotchController: NSObject, PanelPresenting {
 
     func hide() async {
         hover.stop()
+        store.endStarAsk(on: panelID)
         if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
         clickMonitor = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -721,7 +727,6 @@ final class NotchController: NSObject, PanelPresenting {
     private func act(_ output: HoverIntent.Output, cause: PanelCause) {
         switch output {
         case .expand:
-            store.panelOpens()
             if !hover.isOffScreen() { store.refreshAll(force: false) }
             // The opening is carried out inside the task; until then news arriving in the same turn (a glance or
             // Open the panel for the very message that made it) must not put up a peek the panel then covers.
@@ -765,6 +770,8 @@ final class NotchController: NSObject, PanelPresenting {
         // Reaching the peek with the pointer is reaching for its session: under On hover the dwell opens the panel
         // before any click can land, so it opens on the session the way the click does (NotchNews.opensOnSession).
         if prefs.notchNews, let news = store.peek, NotchNews.opensOnSession(cause) { focus(on: news) }
+        // Not before: a hover on a finished session's peek has only now become its notice's opening, which draws no ask.
+        if !hover.isOffScreen() { store.panelOpens(panelID, cause: cause) }
         expanding = false
         reporter.report(.expanded, cause: cause, parts: NotchExpandedView(store: store, prefs: prefs, actions: actions).shownParts)
         // The panel covers the strip the words were in.
@@ -808,7 +815,7 @@ final class NotchController: NSObject, PanelPresenting {
         // compact) and is then the latest transition, with the first's panel not yet gone.
         if closing == 0, hover.state == .compact {
             leaving.opening = nil
-            store.panelClosed()
+            store.panelClosed(panelID)
         }
         endTransition(serial)
         placeDropCatcher()
@@ -972,7 +979,7 @@ final class NotchController: NSObject, PanelPresenting {
                  // budget is set, and monthlyBudgetUSD reads it only while one is.
                  prefs.monthlyBudgetUSD, prefs.currencyConversion, prefs.compactSide, prefs.autoCompactFit, prefs.sessionsCard, prefs.jumpToTerminal, store.hooksInstalled, store.openCodePluginInstalled,
                  store.openSessionLists, store.planPreviews, store.peek, prefs.notchNews, prefs.ringSymbols,
-                 prefs.notchNewsStyle, store.unfoldedSuggestions, store.showsStarAsk, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial,
+                 prefs.notchNewsStyle, store.unfoldedSuggestions, store.showsStarAsk(on: panelID), prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial,
                  prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent, prefs.usageStyle, prefs.hourClock,
                  prefs.closedWhileWorking, prefs.closedWhenQuiet, store.closedNotchPhase, prefs.sessionRows, prefs.sessionRowLead,
                  prefs.fileDrop)
