@@ -147,7 +147,9 @@ import Testing
         let headline = try #require(Self.element("h1", in: index))
         #expect(Self.plain(headline).trimmingCharacters(in: .whitespaces) == Self.job, "the site's headline is the job")
         // The proof's own paragraph carries the link, so the document is one click from the claim.
-        let proofAt = try #require(index.range(of: Self.proof))
+        // Looked for after the headline: the page's description, in its head, carries the sentence too.
+        let headlineAt = try #require(index.range(of: "<h1"))
+        let proofAt = try #require(index.range(of: Self.proof, range: headlineAt.upperBound..<index.endIndex))
         let paragraphEnd = try #require(index.range(of: "</p>", range: proofAt.upperBound..<index.endIndex))
         #expect(index[proofAt.lowerBound..<paragraphEnd.lowerBound].contains("docs/accuracy.md"), "the proof links the document")
 
