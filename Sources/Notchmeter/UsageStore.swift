@@ -3269,11 +3269,13 @@ extension UsageStore {
 
     /// Reads every account that is due. The clock is the thirty-second reset timer rather than a loop each: the
     /// cadence is the tool's own (PollingPolicy, five minutes and slower when idle, on battery or used up), and half
-    /// a minute's grain on it costs nothing.
+    /// a minute's grain on it costs nothing. The reads are started and not waited for: a vendor slow to answer for one
+    /// login must hold up neither the next login's read nor the timer's resets and reminders. One at a time per
+    /// login is `inflight`'s to keep.
     func pollAccounts(now: Date = Date()) async {
         for account in meteredAccounts {
             await sampleActivity(of: account, now: now)
-            if accountDue(account, now: now) { await refresh(account, force: true) }
+            if accountDue(account, now: now) { Task { await refresh(account, force: true) } }
         }
     }
 

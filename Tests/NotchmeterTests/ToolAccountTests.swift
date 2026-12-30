@@ -486,6 +486,35 @@ import Testing
         #expect(store.status(of: work).reading != nil)
     }
 
+    /// The reset timer polls the logins, so a vendor slow to answer for one of them must hold up neither the other's
+    /// read nor the timer.
+    @Test func aSlowLoginHoldsUpNeitherTheNextNorTheTimer() async throws {
+        let suite = "NotchmeterTests.ToolAccounts.slow"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = Preferences(defaults: defaults)
+        prefs.enabledTools = [.claude]
+        let home = ToolAccount(tool: .claude, folder: "/Users/example/.claude-home")
+        let slow = ParkedProvider(tool: .claude), next = ParkedProvider(tool: .claude)
+        let store = UsageStore(prefs: prefs, providers: [], cache: ReadingCache(defaults: defaults), defaults: defaults, drainLog: nil, reportFile: nil,
+                               accountProvider: { $0.id == home.id ? next : slow })
+        store.setAccounts([work, home])
+        var returned = false
+        let poll = Task { await store.pollAccounts(); returned = true }
+        #expect(await slow.fetchesBegun(1, within: 10))
+        #expect(await next.fetchesBegun(1, within: 10), "the next login is read while the first is out")
+        #expect(returned, "and the timer has its thread back")
+        await slow.release()
+        await next.release()
+        await poll.value
+        for _ in 0..<2000 where store.status(of: home).reading == nil || store.status(of: work).reading == nil {
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        #expect(store.status(of: work).reading != nil)
+        #expect(store.status(of: home).reading != nil)
+    }
+
     /// Someone whose every login is in a folder of its own still has a ring to look at.
     @Test func aToolWithOnlyOtherLoginsDrawsTheirs() async throws {
         try await withStore("only", own: nil) { store, _, _, _ in
