@@ -37,11 +37,22 @@ actor ClaudeProvider: UsageProvider {
     /// Claude's daily cost history (the Cost card's), read only for a reading with nothing to fill a ring
     /// (`withSpendRings`).
     private let history: CostHistory?
+    /// The login this reads when it is not the one Claude Code uses by itself (ToolAccounts.swift).
+    private let account: ToolAccount?
 
     init(session: URLSession? = nil, configDir: URL = ClaudeProvider.defaultConfigDir(), history: CostHistory? = CostHistory()) {
         self.session = session
         self.configDir = configDir
         self.history = history
+        account = nil
+    }
+
+    /// Another login's own reading. No cost history: its file is the tool's, and says nothing of this login's spend.
+    init(account: ToolAccount, session: URLSession? = nil) {
+        self.session = session
+        self.account = account
+        configDir = URL(fileURLWithPath: account.folder)
+        history = nil
     }
 
     /// `$CLAUDE_CONFIG_DIR` when set, else `~/.claude`, the same rule Claude Code applies.
@@ -68,7 +79,9 @@ actor ClaudeProvider: UsageProvider {
         let credentials = try loadCredentials(interactive: interactive)
         if let expiresAt = credentials.expiresAt, expiresAt.timeIntervalSinceNow < 30 {
             cached = nil
-            throw ProviderError.loginIdle(L("Claude Code renews its login on this Mac account only when claude runs here. Run claude once to refresh it."))
+            throw ProviderError.loginIdle(account != nil
+                ? L("Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it.")
+                : L("Claude Code renews its login on this Mac account only when claude runs here. Run claude once to refresh it."))
         }
 
         var request = URLRequest(url: Self.usageURL)
@@ -147,7 +160,9 @@ actor ClaudeProvider: UsageProvider {
 
     private func loadCredentials(interactive: Bool) throws -> ClaudeCredentials {
         if let cached { return cached }
-        let parsed = try Self.resolveCredentials(configDir: configDir, mayPrompt: Keychain.mayPrompt(interactive: interactive))
+        let mayPrompt = Keychain.mayPrompt(interactive: interactive)
+        let parsed = try account.map { try Self.resolveCredentials(account: $0, mayPrompt: mayPrompt) }
+            ?? Self.resolveCredentials(configDir: configDir, mayPrompt: mayPrompt)
         cached = parsed
         return parsed
     }
@@ -155,7 +170,8 @@ actor ClaudeProvider: UsageProvider {
     /// Every source in order; `mayPrompt` is the one thing that decides whether the Keychain dialog can appear.
     static func resolveCredentials(configDir: URL, mayPrompt: Bool, environment: [String: String] = ProcessInfo.processInfo.environment,
                                    keychain: (_ prompt: Bool) throws -> Data = { try Keychain.genericPassword(service: keychainService, prompt: $0) },
-                                   securityTool: () -> Data? = { Keychain.genericPasswordViaSecurityTool(service: keychainService) }) throws -> ClaudeCredentials {
+                                   securityTool: () -> Data? = { Keychain.genericPasswordViaSecurityTool(service: keychainService) },
+                                   ownLoginOnly: Bool = false) throws -> ClaudeCredentials {
         var denied: OSStatus?
         do {
             return try parseCredentials(try keychain(false))
@@ -183,10 +199,11 @@ actor ClaudeProvider: UsageProvider {
                 throw ProviderError.unavailable(L("Keychain read failed: %@", Keychain.describe(status)))
             }
         }
-        for file in credentialFiles(configDir: configDir) {
+        let files = ownLoginOnly ? [configDir.appendingPathComponent(".credentials.json")] : credentialFiles(configDir: configDir)
+        for file in files {
             if let data = try? Data(contentsOf: file), let parsed = try? parseCredentials(data) { return parsed }
         }
-        if let token = ProcessEnvironment.value("CLAUDE_CODE_OAUTH_TOKEN", environment: environment) {
+        if !ownLoginOnly, let token = ProcessEnvironment.value("CLAUDE_CODE_OAUTH_TOKEN", environment: environment) {
             return ClaudeCredentials(accessToken: token, expiresAt: nil, subscriptionType: nil, rateLimitTier: nil)
         }
         if denied != nil {
@@ -194,12 +211,48 @@ actor ClaudeProvider: UsageProvider {
                 ? L("macOS needs your permission to read Claude Code's login. Choose Always Allow when it asks")
                 : L("Claude Code's login needs your OK: click the Claude ring or Refresh to allow the Keychain read"))
         }
+        // The variables and `~/.claude.json` speak for the login Claude Code uses by itself, not for this one.
+        if ownLoginOnly { throw ProviderError.notSignedIn(L("Sign in to Claude Code to read your usage")) }
         switch authMode(environment: environment, configDir: configDir) {
         case .apiKey:
             throw ProviderError.apiKeyOnly(L("Claude Code is on an API key: no plan windows to meter; the Cost card is the meter"))
         case .oauth, .none:
             throw ProviderError.notSignedIn(L("Sign in to Claude Code to read your usage"))
         }
+    }
+
+    /// Another login's credentials, from the two places Claude Code keeps them for its folder and nowhere else: its
+    /// own Keychain item, then `.credentials.json` in the folder. The chain above ends in `~/.claude`'s file and a
+    /// token from the environment, which are right for the default login and would here put one account's figures
+    /// under another's name.
+    static func resolveCredentials(account: ToolAccount, mayPrompt: Bool,
+                                   keychain: (_ service: String, _ prompt: Bool) throws -> Data = { try Keychain.genericPassword(service: $0, prompt: $1) },
+                                   securityTool: (_ service: String) -> Data? = { Keychain.genericPasswordViaSecurityTool(service: $0) }) throws -> ClaudeCredentials {
+        var service = keychainServices(folder: account.folder)[0]
+        func read(_ prompt: Bool) throws -> Data {
+            for candidate in keychainServices(folder: account.folder) {
+                do {
+                    let data = try keychain(candidate, prompt)
+                    service = candidate
+                    return data
+                } catch KeychainError.notFound {
+                    continue
+                } catch {
+                    service = candidate
+                    throw error
+                }
+            }
+            throw KeychainError.notFound
+        }
+        return try resolveCredentials(configDir: URL(fileURLWithPath: account.folder), mayPrompt: mayPrompt, environment: [:],
+                                      keychain: read, securityTool: { securityTool(service) }, ownLoginOnly: true)
+    }
+
+    /// The Keychain items Claude Code can have written for a config folder that is not its default: the default
+    /// item's name with a tag of the folder's path (`ToolAccount.tag`). The path is tagged as the variable spells
+    /// it, so a folder set with a trailing slash has an item of its own name; both spellings are looked for.
+    static func keychainServices(folder: String) -> [String] {
+        [folder, folder + "/"].map { "\(keychainService)-\(ToolAccount.tag(of: $0))" }
     }
 
     /// `$CLAUDE_CONFIG_DIR/.credentials.json` first, then `~/.claude/.credentials.json`.

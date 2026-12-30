@@ -1379,3 +1379,13 @@
 "Dropped into %@" = "Soltado en %@";
 "Copied for %@ — paste it with ⌘V" = "Copiado para %@: pégalo con ⌘V";
 "Nothing to drop that on: no session with a terminal" = "No hay dónde soltarlo: ninguna sesión con terminal";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "Otros inicios de sesión";
+"Other login" = "Otro inicio de sesión";
+"Name" = "Nombre";
+"%@ main login" = "%@ (sesión principal)";
+"Add a login's folder…" = "Añadir la carpeta de una sesión…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code solo renueva esta sesión cuando claude se ejecuta con ella. Ejecuta claude una vez con esta sesión para renovarla.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Una segunda sesión de Claude Code, separada con CLAUDE_CONFIG_DIR. Una carpeta con un nombre como ~/.claude-work que contenga una sesión se encuentra sola; añade la que esté en otro sitio. Sus límites tienen su propia sección en la tarjeta y aparecen en los selectores de anillos.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Una segunda sesión de Codex, separada con CODEX_HOME. Una carpeta con un nombre como ~/.codex-work que contenga una sesión se encuentra sola; añade la que esté en otro sitio. Sus límites tienen su propia sección en la tarjeta y aparecen en los selectores de anillos.";

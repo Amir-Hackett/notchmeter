@@ -1362,3 +1362,13 @@
 "Dropped into %@" = "%@에 놓았습니다";
 "Copied for %@ — paste it with ⌘V" = "%@용으로 복사했습니다 – ⌘V로 붙여넣기";
 "Nothing to drop that on: no session with a terminal" = "놓을 곳이 없습니다: 터미널이 있는 세션이 없습니다";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "다른 로그인";
+"Other login" = "다른 로그인";
+"Name" = "이름";
+"%@ main login" = "%@ 기본 로그인";
+"Add a login's folder…" = "로그인 폴더 추가…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code는 이 로그인으로 claude를 실행할 때만 로그인을 갱신합니다. 이 로그인으로 claude를 한 번 실행하면 갱신됩니다.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "CLAUDE_CONFIG_DIR로 따로 둔 두 번째 Claude Code 로그인입니다. ~/.claude-work 같은 이름에 로그인이 들어 있는 폴더는 자동으로 찾습니다. 다른 곳에 있는 폴더는 추가하세요. 한도는 카드에 따로 구역이 생기고, 링 선택 목록에도 나타납니다.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "CODEX_HOME로 따로 둔 두 번째 Codex 로그인입니다. ~/.codex-work 같은 이름에 로그인이 들어 있는 폴더는 자동으로 찾습니다. 다른 곳에 있는 폴더는 추가하세요. 한도는 카드에 따로 구역이 생기고, 링 선택 목록에도 나타납니다.";

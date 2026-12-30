@@ -63,7 +63,7 @@ extension UsageStore {
     /// the outer ring now shows, or nil when the tool has no reading or nothing to cycle between.
     @discardableResult
     func cycleRing(_ tool: ToolID, by step: Int, cause: RingRetargetCause) -> LimitWindow? {
-        guard let reading = status(tool).reading else { return nil }
+        guard let reading = ringReading(tool) else { return nil }
         let drawn = prefs.ringWindows(of: reading).map(\.id)
         guard let ids = RingCycle.next(drawn: drawn, candidates: RingCycle.candidates(prefs.panelWindows(of: reading)).map(\.id), step: step)
         else { return nil }

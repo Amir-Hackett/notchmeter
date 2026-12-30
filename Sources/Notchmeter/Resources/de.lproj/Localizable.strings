@@ -1380,3 +1380,13 @@
 "Dropped into %@" = "Abgelegt in %@";
 "Copied for %@ — paste it with ⌘V" = "Für %@ kopiert – mit ⌘V einfügen";
 "Nothing to drop that on: no session with a terminal" = "Nichts, worauf das abgelegt werden könnte: keine Sitzung mit Terminal";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "Weitere Anmeldungen";
+"Other login" = "Weitere Anmeldung";
+"Name" = "Name";
+"%@ main login" = "%@-Hauptanmeldung";
+"Add a login's folder…" = "Ordner einer Anmeldung hinzufügen…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code erneuert diese Anmeldung nur, wenn claude mit ihr läuft. Führe claude einmal mit dieser Anmeldung aus, um sie zu erneuern.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Eine zweite Anmeldung bei Claude Code, getrennt gehalten mit CLAUDE_CONFIG_DIR. Ein Ordner mit einem Namen wie ~/.claude-work, der eine Anmeldung enthält, wird von selbst gefunden; füge einen hinzu, der anderswo liegt. Ihre Limits bekommen einen eigenen Abschnitt auf der Karte, und die Ringauswahl bietet sie an.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Eine zweite Anmeldung bei Codex, getrennt gehalten mit CODEX_HOME. Ein Ordner mit einem Namen wie ~/.codex-work, der eine Anmeldung enthält, wird von selbst gefunden; füge einen hinzu, der anderswo liegt. Ihre Limits bekommen einen eigenen Abschnitt auf der Karte, und die Ringauswahl bietet sie an.";

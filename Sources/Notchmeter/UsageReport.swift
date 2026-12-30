@@ -19,7 +19,16 @@ struct UsageReport {
         case noData = 30
     }
 
+    /// Another login of a tool (ToolAccounts.swift): `accounts` in the tool's object, which is absent without one.
+    struct Account {
+        let tool: ToolID
+        let id: String
+        let name: String
+        let status: ToolStatus
+    }
+
     let tools: [ToolID: ToolStatus]
+    let accounts: [Account]
     let order: [ToolID]
     let cost: CostSummary?
     let advice: [Advice]
@@ -34,9 +43,10 @@ struct UsageReport {
     let raw: [String: Any]?
 
     init(tools: [ToolID: ToolStatus], order: [ToolID] = ToolID.allCases, cost: CostSummary?, advice: [Advice],
-         drains: [DrainLog.Key: Drain] = [:], runOuts: [DrainLog.Key: RunOutInterval] = [:], sessions: [AgentSession] = [],
+         drains: [DrainLog.Key: Drain] = [:], runOuts: [DrainLog.Key: RunOutInterval] = [:], accounts: [Account] = [], sessions: [AgentSession] = [],
          history: [Date: CostHistory.Record]? = nil, promptCache: PromptCacheSummary? = nil, now: Date = Date()) {
         self.tools = tools
+        self.accounts = accounts
         self.order = order
         self.cost = cost
         self.advice = advice
@@ -51,6 +61,7 @@ struct UsageReport {
 
     init(raw: [String: Any]) {
         self.tools = [:]
+        self.accounts = []
         self.order = []
         self.cost = nil
         self.advice = []
@@ -77,11 +88,13 @@ struct UsageReport {
             return UsageReport(raw: raw)
         }
         return UsageReport(tools: tools.filter { $0.key == tool }, order: [tool], cost: tool == .claude ? cost : nil,
-                           advice: advice.filter { $0.tool == tool }, drains: drains, runOuts: runOuts, sessions: sessions.filter { $0.tool == tool },
+                           advice: advice.filter { $0.tool == tool }, drains: drains, runOuts: runOuts,
+                           accounts: accounts.filter { $0.tool == tool }, sessions: sessions.filter { $0.tool == tool },
                            history: tool == .claude ? history : nil, now: now)
     }
 
     /// Near: any limited window at 80 % or behind pace; hit: any at 100 %; no session: readings with nothing used.
+    /// The tools' own logins alone: a script that asks whether to start work is asking about the login it runs under.
     var exitCode: ExitCode {
         if let raw { return ExitCode(rawValue: Int32(JSON.number(raw["exitCode"]) ?? 30)) ?? .noData }
         let readings = order.compactMap { tools[$0]?.reading }
@@ -135,14 +148,32 @@ struct UsageReport {
     }
 
     private func toolObject(_ tool: ToolID, _ status: ToolStatus) -> [String: Any] {
-        var object: [String: Any] = ["tool": tool.rawValue, "name": tool.displayName, "status": Oracle.kind(status), "problem": status.problem as Any]
+        var object = statusObject(status, tool: tool) { $0 }
+        object["tool"] = tool.rawValue
+        object["name"] = tool.displayName
+        let others = accounts.filter { $0.tool == tool }
+        if !others.isEmpty {
+            object["accounts"] = others.map { account -> [String: Any] in
+                var object = statusObject(account.status, tool: tool) { AccountWindows.id($0, account: account.id) }
+                object["id"] = account.id
+                object["name"] = account.name
+                return object
+            }
+        }
+        return object
+    }
+
+    /// A login's state and windows. `key` gives the id a window is logged under, which for another login is not the
+    /// vendor's.
+    private func statusObject(_ status: ToolStatus, tool: ToolID, key: (String) -> String) -> [String: Any] {
+        var object: [String: Any] = ["status": Oracle.kind(status), "problem": status.problem as Any]
         if case .idle(let message) = status { object["note"] = message }
         if let reading = status.reading {
             object["plan"] = reading.plan as Any
             object["fetchedAt"] = Oracle.timestamp(reading.fetchedAt)
             object["stale"] = status.staleReading != nil
             object["windows"] = reading.windows.map { window -> [String: Any] in
-                let key = DrainLog.Key(tool: tool, window: window.id)
+                let key = DrainLog.Key(tool: tool, window: key(window.id))
                 let drain = drains[key]
                 let runOut = runOuts[key]
                 return [

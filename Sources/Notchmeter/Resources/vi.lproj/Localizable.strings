@@ -1362,3 +1362,13 @@
 "Dropped into %@" = "Đã thả vào %@";
 "Copied for %@ — paste it with ⌘V" = "Đã sao chép cho %@ – dán bằng ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Không có nơi để thả: không có phiên nào có terminal";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "Các đăng nhập khác";
+"Other login" = "Đăng nhập khác";
+"Name" = "Tên";
+"%@ main login" = "%@ (đăng nhập chính)";
+"Add a login's folder…" = "Thêm thư mục của một đăng nhập…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code chỉ làm mới đăng nhập này khi claude chạy bằng nó. Hãy chạy claude một lần bằng đăng nhập này để làm mới.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Đăng nhập Claude Code thứ hai, được tách riêng bằng CLAUDE_CONFIG_DIR. Thư mục có tên như ~/.claude-work và chứa một đăng nhập sẽ được tự tìm thấy; hãy thêm thư mục nằm ở nơi khác. Giới hạn của nó có một phần riêng trên thẻ, và có trong danh sách chọn vòng.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Đăng nhập Codex thứ hai, được tách riêng bằng CODEX_HOME. Thư mục có tên như ~/.codex-work và chứa một đăng nhập sẽ được tự tìm thấy; hãy thêm thư mục nằm ở nơi khác. Giới hạn của nó có một phần riêng trên thẻ, và có trong danh sách chọn vòng.";

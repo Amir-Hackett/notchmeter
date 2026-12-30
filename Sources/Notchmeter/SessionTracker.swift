@@ -394,6 +394,8 @@ struct AgentSession: Equatable, Sendable, Identifiable {
     var composerMode: String?
     /// A Cursor background agent rather than a chat in the editor.
     var background = false
+    /// The login its last event ran under, when it is one kept in a folder of its own (`Hook.accountKey`).
+    var account: String?
     /// The Cursor plan file the session's task list is read from, for View Plan (CursorPlanFiles).
     var planFile: String?
     /// Cursor submitted its Build prompt for `planFile`.
@@ -767,8 +769,11 @@ struct SessionTracker: Equatable, Sendable {
     /// A session hit its limit within the last hour, or is held for a quota reset, per tool: the same rule as
     /// `limitHit(now:)`, answered as the set of tools it is true of, so the advice line names the assistant whose
     /// session actually stopped rather than the one that happens to come first.
-    func limitHitTools(now: Date) -> Set<ToolID> {
-        Set(sessions.values.filter { $0.quotaWait || $0.limitHitAt.map { now.timeIntervalSince($0) < 3600 } ?? false }.map(\.tool))
+    ///
+    /// `accounts` are the other logins the app meters by themselves: a session of one of those stopped on that
+    /// login's limit, and naming the tool's own windows for it would be naming the wrong account's.
+    func limitHitTools(now: Date, besides accounts: Set<String> = []) -> Set<ToolID> {
+        Set(sessions.values.filter { !($0.account.map(accounts.contains) ?? false) }.filter { $0.quotaWait || $0.limitHitAt.map { now.timeIntervalSince($0) < 3600 } ?? false }.map(\.tool))
     }
 
     /// One tool's sessions waiting on the user, in no order, for the mark beside its ring. The dictionary is keyed
@@ -1010,6 +1015,7 @@ struct SessionTracker: Equatable, Sendable {
         if let mode = message.permissionMode { session.permissionMode = mode }
         if let mode = message.composerMode { session.composerMode = mode }
         if message.background { session.background = true }
+        session.account = message.account
         if let planFile = message.planFile {
             // Another plan has not been built; the chat's first plan file changes nothing a Build already said.
             if let old = session.planFile, planFile != old { session.planBuilt = false }

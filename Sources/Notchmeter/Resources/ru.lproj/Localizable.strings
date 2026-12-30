@@ -1379,3 +1379,13 @@
 "Dropped into %@" = "Передано в %@";
 "Copied for %@ — paste it with ⌘V" = "Скопировано для %@ — вставьте через ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Некуда бросить: нет сессии с терминалом";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "Другие входы";
+"Other login" = "Другой вход";
+"Name" = "Имя";
+"%@ main login" = "%@ (основной вход)";
+"Add a login's folder…" = "Добавить папку входа…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code обновляет этот вход, только когда claude запускается с ним. Запустите claude один раз с этим входом, чтобы обновить его.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Второй вход в Claude Code, который хранится отдельно через CLAUDE_CONFIG_DIR. Папка с именем вроде ~/.claude-work, в которой есть вход, находится сама; добавьте ту, что лежит в другом месте. Его лимиты получают свой раздел на карточке, и их можно выбрать для колец.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Второй вход в Codex, который хранится отдельно через CODEX_HOME. Папка с именем вроде ~/.codex-work, в которой есть вход, находится сама; добавьте ту, что лежит в другом месте. Его лимиты получают свой раздел на карточке, и их можно выбрать для колец.";

@@ -473,8 +473,8 @@ enum Feedback {
 /// project, branch, title, the name Claude Code or Cursor gives it, its task list, the name Cursor gives each of
 /// its subagents' tasks, the machine a remote hook posted from, its pull request link and the folder its editor has open; the status line's project, branch,
 /// repository owner and name, pull request link, session and agent names; every project the cost figures have
-/// split spend by in the last 90 days; the folders added under *Also read transcripts from*; and your account's
-/// short and full names.
+/// split spend by in the last 90 days; the folders added under *Also read transcripts from*; the
+/// names and folders of the other logins (ToolAccounts.swift); and your account's short and full names.
 ///
 /// A name is replaced wherever it stands as a word of its own, whatever its case: `acme` goes in "acme-web" and
 /// "~/src/acme", and stays in "acmefoods", which is another word. The text is read once, left to right, by one
@@ -743,6 +743,12 @@ extension FeedbackRedaction {
             }
         }
         for root in prefs.extraTranscriptRoots { add(.path, root) }
+        // What a second login is called is a name of yours, and often an employer's; so is its folder's.
+        for name in prefs.accounts.names.values { add(.account, name) }
+        for account in store.accounts {
+            add(.path, account.folder)
+            add(.account, account.defaultName)
+        }
         for account in accounts { add(.account, account) }
         return FeedbackRedaction(home: home, values: values)
     }

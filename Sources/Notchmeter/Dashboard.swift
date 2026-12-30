@@ -253,11 +253,15 @@ struct DashboardLimit: Identifiable, Equatable {
     @MainActor
     static func all(store: UsageStore, now: Date = Date()) -> [DashboardLimit] {
         store.visibleTools.flatMap { tool -> [DashboardLimit] in
-            let status = store.status(tool)
-            guard let reading = status.reading else { return [] }
-            return store.prefs.shownWindows(of: reading).compactMap { window in
-                DashboardLimit(tool: tool, window: window, runOut: store.runOut(for: tool, window: window),
-                               format: store.prefs.timeFormat, staleSince: status.staleReading?.fetchedAt, now: now)
+            @MainActor func limits(_ reading: UsageReading?, _ status: ToolStatus) -> [DashboardLimit] {
+                guard let reading else { return [] }
+                return store.prefs.shownWindows(of: reading).compactMap { window in
+                    DashboardLimit(tool: tool, window: window, runOut: store.runOut(for: tool, window: window),
+                                   format: store.prefs.timeFormat, staleSince: status.staleReading?.fetchedAt, now: now)
+                }
+            }
+            return limits(store.status(tool).reading, store.status(tool)) + store.meteredAccounts(of: tool).flatMap { account in
+                limits(store.status(of: account).reading.map { store.tagged($0, of: account) }, store.status(of: account))
             }
         }
     }

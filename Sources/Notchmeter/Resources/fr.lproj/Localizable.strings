@@ -1379,3 +1379,13 @@
 "Dropped into %@" = "Déposé dans %@";
 "Copied for %@ — paste it with ⌘V" = "Copié pour %@ – collez-le avec ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Rien sur quoi le déposer : aucune session avec un terminal";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "Autres connexions";
+"Other login" = "Autre connexion";
+"Name" = "Nom";
+"%@ main login" = "%@ (connexion principale)";
+"Add a login's folder…" = "Ajouter le dossier d'une connexion…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code ne renouvelle cette connexion que lorsque claude est lancé avec elle. Lancez claude une fois avec cette connexion pour la renouveler.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Une deuxième connexion à Claude Code, tenue à part avec CLAUDE_CONFIG_DIR. Un dossier nommé comme ~/.claude-work et contenant une connexion est trouvé tout seul ; ajoutez celui qui se trouve ailleurs. Ses limites ont leur propre section sur la carte, et les sélecteurs d'anneaux les proposent.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "Une deuxième connexion à Codex, tenue à part avec CODEX_HOME. Un dossier nommé comme ~/.codex-work et contenant une connexion est trouvé tout seul ; ajoutez celui qui se trouve ailleurs. Ses limites ont leur propre section sur la carte, et les sélecteurs d'anneaux les proposent.";

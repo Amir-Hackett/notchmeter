@@ -87,6 +87,8 @@ enum Statusline {
         var repoHost: String? = nil
         var repoOwner: String? = nil
         var repoName: String? = nil
+        /// The login the session runs under, when it is one kept in a folder of its own (`Hook.accountKey`).
+        var account: String? = nil
 
         /// Whether it can stand in for the endpoint at `now`: under three minutes old and not describing a window
         /// that has since reset. A line from just before a reset still says 100 %, and adopting it again in place of
@@ -145,6 +147,7 @@ enum Statusline {
             if let repoHost { info["repo_host"] = repoHost }
             if let repoOwner { info["repo_owner"] = repoOwner }
             if let repoName { info["repo_name"] = repoName }
+            if let account { info[Hook.accountKey] = account }
             if let cache = promptCache {
                 // The object is flattened under a `cache_` prefix: the wire carries property-list scalars only, so
                 // the causes join on a comma and the per-cause counts travel as one JSON string.
@@ -201,6 +204,7 @@ enum Statusline {
             repoHost = userInfo["repo_host"] as? String
             repoOwner = userInfo["repo_owner"] as? String
             repoName = userInfo["repo_name"] as? String
+            account = (userInfo[Hook.accountKey] as? String).flatMap { ToolAccount.isTag($0) ? $0 : nil }
             if userInfo["prompt_cache"] as? Bool == true {
                 var cache = PromptCache()
                 cache.warm = userInfo["cache_warm"] as? Bool
@@ -465,7 +469,8 @@ enum Statusline {
     /// not an app was there to take the payload.
     static func runCommand(arguments: [String]) -> Never {
         let payload = Hook.readStandardInput(within: readBudget, limit: 256 * 1024)
-        let message = message(from: payload)
+        var message = message(from: payload)
+        message?.account = ToolAccount.tag(for: .claude, environment: ProcessInfo.processInfo.environment)
         if let message {
             HookSocket.send(.statusline, message.userInfo)
         }

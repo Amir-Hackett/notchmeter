@@ -100,7 +100,13 @@ enum CommandLineTool {
 
     static func describe(_ root: [String: Any]) -> String {
         var lines: [String] = []
-        for tool in root["tools"] as? [[String: Any]] ?? [] {
+        // A tool, then its other logins, each under the tool's name and its own.
+        let logins = (root["tools"] as? [[String: Any]] ?? []).flatMap { tool -> [[String: Any]] in
+            [tool] + (tool["accounts"] as? [[String: Any]] ?? []).map { account in
+                account.merging(["name": "\(tool["name"] as? String ?? "?") \(account["name"] as? String ?? "?")"]) { _, new in new }
+            }
+        }
+        for tool in logins {
             let name = tool["name"] as? String ?? "?"
             let status = tool["status"] as? String ?? "?"
             let plan = (tool["plan"] as? String).map { " (\($0))" } ?? ""

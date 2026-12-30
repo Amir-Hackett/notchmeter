@@ -36,6 +36,9 @@ enum Hook {
     /// Claude — but every other installer's command carries `--tool <id>` and a remote post may name one, and
     /// this is the field that lets the app tell them apart.
     static let toolKey = "tool"
+    /// Which login the session runs under, when it is one kept in a folder of its own (ToolAccount.tag): eight hex
+    /// digits, from the hook process's environment, and never the folder. Absent for every other session.
+    static let accountKey = "account"
     /// The prompt's first line, on `UserPromptSubmit` only (`title(fromPrompt:)`).
     static let titleKey = "title"
     /// Present, and true, on a `UserPromptSubmit` nobody typed (`Hook.harnessTags`).
@@ -157,6 +160,8 @@ enum Hook {
         /// A `UserPromptSubmit` the assistant's harness wrote rather than the person (`Hook.harnessTags`): it starts
         /// a turn but leaves the session's title as it was, where a prompt with no title clears it.
         var harnessTurn = false
+        /// The login the session runs under (`Hook.accountKey`), set by the command and never by a payload.
+        var account: String?
         /// Sent by a Cursor agent nobody is watching (`TerminalIdentity.isHeadless`): no terminal and no app above
         /// it, such as `cursor-agent -p` run by a script or a server. The store keeps such an event off the panel
         /// unless its session already has a row (`UsageStore.hookReceived`).
@@ -257,6 +262,7 @@ enum Hook {
             tool = (userInfo?[Hook.toolKey] as? String).flatMap(ToolID.init(rawValue:)) ?? .claude
             title = (userInfo?[Hook.titleKey] as? String).flatMap { $0.isEmpty ? nil : $0 }
             harnessTurn = userInfo?[Hook.harnessTurnKey] as? Bool ?? false
+            account = (userInfo?[Hook.accountKey] as? String).flatMap { ToolAccount.isTag($0) ? $0 : nil }
             headless = userInfo?[Hook.headlessKey] as? Bool ?? false
             request = Hook.request(userInfo: userInfo)
             terminal = Hook.terminal(userInfo: userInfo)
@@ -307,6 +313,7 @@ enum Hook {
             if let title { info[Hook.titleKey] = title }
             if harnessTurn { info[Hook.harnessTurnKey] = true }
             if headless { info[Hook.headlessKey] = true }
+            if let account { info[Hook.accountKey] = account }
             if let request { info.merge(Hook.userInfo(request: request)) { _, new in new } }
             if let terminal { info.merge(Hook.userInfo(terminal: terminal)) { _, new in new } }
             if let todos { info[Hook.todosKey] = Hook.userInfo(todos: todos) }
@@ -732,6 +739,7 @@ enum Hook {
             if mustAnswer { print(Answer.cursorDefer) }
             exit(0)
         }
+        message.account = ToolAccount.tag(for: message.tool, environment: ProcessInfo.processInfo.environment)
         // A batch boundary fires once per model step and says nothing about where the session runs that the
         // session's other events have not already said, so it skips the ancestry walk, which is most of a hook's
         // few milliseconds (docs/hooks.md gives the figures).

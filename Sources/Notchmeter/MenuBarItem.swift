@@ -139,13 +139,13 @@ final class MenuBarItem {
             return
         }
         let readings = tools.compactMap { tool -> (windows: [LimitWindow], display: UsageDisplay)? in
-            guard let reading = store.status(tool).reading else { return nil }
+            guard let reading = store.ringReading(tool) else { return nil }
             return (prefs.ringWindows(of: reading), prefs.usageDisplay)
         }
         // What the item writes as text: a hidden window keeps its place in the glyph and the tooltip and loses its
         // figure (Preferences.figureWindows). The text style draws no ring, so there it keeps one figure at least.
         let written = tools.compactMap { tool -> (windows: [LimitWindow], display: UsageDisplay)? in
-            guard let reading = store.status(tool).reading else { return nil }
+            guard let reading = store.ringReading(tool) else { return nil }
             let figures = prefs.figureWindows(of: reading, ringsDrawn: prefs.menuBarStyle != .text)
             // Left out only where every ring window is hidden; a reading with no window at all still writes "—".
             return figures.isEmpty && !reading.windows.isEmpty ? nil : (figures, prefs.usageDisplay)
@@ -193,6 +193,7 @@ final class MenuBarItem {
             // is deliberately absent: it decides whether the rings beside the notch take the state colour, and this
             // item's glyph carries the state whatever it says, so tracking it bought a repaint and a rebuilt NSMenu
             // every time the toggle moved and changed nothing here.
+            _ = (store.accounts, store.accountStatuses, prefs.accounts)
             _ = (store.statuses, store.sessions, store.attendedAt, prefs.menuBarPin, prefs.menuBarPinnedTools, prefs.menuBarStyle, prefs.menuBarTint, prefs.menuBarTintHex,
                  prefs.usageDisplay, prefs.spendFigure, prefs.toolOrder,
                  prefs.ringWindows, prefs.showResetCountdown, prefs.hiddenWindows, prefs.revealedWindows)

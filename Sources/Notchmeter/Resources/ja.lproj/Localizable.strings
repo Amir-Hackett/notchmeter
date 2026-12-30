@@ -1362,3 +1362,13 @@
 "Dropped into %@" = "%@ にドロップしました";
 "Copied for %@ — paste it with ⌘V" = "%@ 用にコピーしました – ⌘V で貼り付け";
 "Nothing to drop that on: no session with a terminal" = "ドロップ先がありません：ターミナルのあるセッションがありません";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "ほかのログイン";
+"Other login" = "ほかのログイン";
+"Name" = "名前";
+"%@ main login" = "%@ のメインのログイン";
+"Add a login's folder…" = "ログインのフォルダを追加…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code は、このログインで claude を実行したときにだけログインを更新します。このログインで claude を一度実行すると更新されます。";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "CLAUDE_CONFIG_DIR で分けている、2 つ目の Claude Code のログインです。~/.claude-work のような名前で、ログインが入っているフォルダは自動で見つかります。別の場所にあるものは追加してください。その上限はカードに専用の欄で表示され、リングの選択肢にも加わります。";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "CODEX_HOME で分けている、2 つ目の Codex のログインです。~/.codex-work のような名前で、ログインが入っているフォルダは自動で見つかります。別の場所にあるものは追加してください。その上限はカードに専用の欄で表示され、リングの選択肢にも加わります。";
