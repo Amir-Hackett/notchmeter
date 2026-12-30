@@ -100,7 +100,8 @@ import Testing
     }
 
     /// The README's first screen leads with the job the app does and proves it second, with the accuracy document one
-    /// click away; the site's hero says the same two things in the same order. Until 2026-09-24 both led with the proof
+    /// click away. The site's first screen is the job, the two-way line, the button and the demo (2026-12-30), with the
+    /// proof opening the section below it. Until 2026-09-24 both led with the proof
     /// ("Every figure on this panel is sourced, dated and tested"), which answered "can I trust the number" before the
     /// reader knew what the number was for.
     static let job = "Know which assistant is waiting, and whether you can afford the next task."
@@ -150,12 +151,18 @@ import Testing
         let paragraphEnd = try #require(index.range(of: "</p>", range: proofAt.upperBound..<index.endIndex))
         #expect(index[proofAt.lowerBound..<paragraphEnd.lowerBound].contains("docs/accuracy.md"), "the proof links the document")
 
-        // The same sentences, in the same order, in both files.
-        for (name, text) in [("README", readme), ("site/index.html", Self.plain(index))] {
-            let positions = [Self.job, Self.proof, Self.menuBar, Self.twoWay].map { text.range(of: $0)?.lowerBound }
+        // The button and the demo come before the proof, so neither is pushed off the site's first screen.
+        let buttonAt = try #require(index.range(of: "class=\"cta-row\""))
+        let demoAt = try #require(index.range(of: "img/approve.gif"))
+        #expect(buttonAt.lowerBound < demoAt.lowerBound && demoAt.lowerBound < proofAt.lowerBound, "button, demo, proof")
+
+        // The same sentences in both files, each in its own order.
+        for (name, text, order) in [("README", readme, [Self.job, Self.proof, Self.menuBar, Self.twoWay]),
+                                    ("site/index.html", Self.plain(index), [Self.job, Self.twoWay, Self.proof, Self.menuBar])] {
+            let positions = order.map { text.range(of: $0)?.lowerBound }
             #expect(!positions.contains(nil), "\(name) carries all four lines")
             let found = positions.compactMap { $0 }
-            #expect(found == found.sorted(), "\(name): job, proof, menu-bar line, two-way line, in that order")
+            #expect(found == found.sorted(), "\(name): the four lines in its order")
             #expect(text.contains(Self.platform), "\(name): \(Self.platform)")
         }
     }
