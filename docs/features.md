@@ -66,7 +66,7 @@ A work login and a personal one of Claude Code or Codex are metered side by side
 
 - **On the card**, each login has a section of its own under the tool's: its name, its plan and its windows, with the same pace, projection and reset as the first login's.
 - **In the rings**, nothing moves until you choose it: the pickers under *Rings and windows*, and scrolling a ring, offer the other login's windows by name ("Work Session"). A tool whose only logins are in folders of their own draws theirs. A window hidden for a tool is hidden for each of its logins.
-- **Advice and notifications** name the login. When one is nearly out and another has room, a line says so: "Claude Work has 60% of its Weekly left." It never suggests a model that only the other login has left.
+- **Advice and notifications** name the login. When one is nearly out and another has room, a line says so: "Claude Work has 60% of its weekly left." It never suggests a model that only the other login has left.
 - **One failing never touches the other.** Each is read, backed off and marked stale by itself.
 - **Hooks and the status line** tell the logins apart by the folder they ran under, when that login's own settings install them: the hook in `~/.claude` does not run for `~/.claude-work`, and Settings installs only the first.
 - **The Cost card, the plan value and the usage card** stay the first login's; add the other folder's `projects` under *Also read transcripts from* to count its spend in the total.

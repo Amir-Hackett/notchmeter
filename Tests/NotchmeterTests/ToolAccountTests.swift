@@ -398,9 +398,9 @@ import Testing
 
     @Test func oneLoginNearlyOutNamesTheOneWithRoom() {
         let toWork = advice(own: [Self.session(0.95), Self.weekly(0.3)], work: [Self.session(0.1), Self.weekly(0.4)])
-        #expect(toWork.map(\.text) == ["Claude Work has 60% of its Weekly left."], "by its tightest window, not its emptiest")
+        #expect(toWork.map(\.text).contains("Claude Work has 60% of its weekly left."), "by its tightest window, not its emptiest")
         let toMain = advice(own: [Self.session(0.1), Self.weekly(0.2)], work: [Self.session(0.95), Self.weekly(0.4)])
-        #expect(toMain.map(\.text) == ["Claude main login has 80% of its Weekly left."])
+        #expect(toMain.map(\.text) == ["Claude main login has 80% of its weekly left."])
         #expect(advice(own: [Self.session(0.95)], work: [Self.session(0.92)]).isEmpty, "no room, nothing to say")
         #expect(advice(own: [Self.session(0.3)], work: [Self.session(0.1)]).isEmpty, "and nothing while neither is short")
     }

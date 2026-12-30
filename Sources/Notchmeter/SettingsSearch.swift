@@ -1,8 +1,8 @@
 import Foundation
 
 /// One block of an assistant's own page (SettingsPane.agent), in the order the page draws them: what it is and
-/// whether it is on, its rings and windows, its other logins, its hook, its sessions, its notices, and where its figures come from.
-/// The last is two blocks of one `Section`: the rows *Where each window comes from* folds away (`sourcesDetail`)
+/// whether it is on, its rings and windows, its other logins, its hook, its sessions, its notices, and
+/// where its figures come from. The last is two blocks of one `Section`: the rows *Where each window comes from* folds away (`sourcesDetail`)
 /// apart from the switches under it (`sources`), because a search that lands inside the disclosure has to open
 /// it and one that lands on the Keychain picker under it must not.
 enum AgentBlock: CaseIterable, Hashable {
