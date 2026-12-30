@@ -36,7 +36,7 @@
       <a href="guides/index.html">Guides</a>
       <a href="pricing.html">Pricing</a>
       <a href="https://github.com/Amir-Hackett/notchmeter" class="hide-xs">GitHub</a>
-      <a class="btn btn-primary btn-sm" href="#install">Download</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/Amir-Hackett/notchmeter/releases/latest/download/Notchmeter.dmg" data-mac-dmg>Download</a>
     </nav>
   </div>
 </header>
@@ -57,14 +57,14 @@
     <p class="lede" style="margin-bottom:14px">Usage meters for Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot, Kimi Code and OpenCode, and the sessions they are running, living in the MacBook notch or on any screen edge you prefer. Your menu bar ran out of room three apps ago. This one doesn't take any.</p>
     <p class="lede">Answer Claude Code from the notch: approve or deny a permission request, pick the answer to a question, and jump back to the terminal it came from. Each part has its own switch in Settings; <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/hooks.md">docs/hooks.md</a> says what the hook sends and how it fails open.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="#install">Download for macOS</a>
+      <a class="btn btn-primary" href="https://github.com/Amir-Hackett/notchmeter/releases/latest/download/Notchmeter.dmg" data-mac-dmg>Download for macOS</a>
       <a class="btn btn-ghost" href="https://github.com/Amir-Hackett/notchmeter">View the source</a>
     </div>
     <!-- The script at the foot of the page rewrites this line on Windows to
          say there is no Windows version. The button above it says "for macOS",
          which is true but is also how a Windows visitor hears "the Windows one
          is further down"; swapping the middle clause here ends that before the scroll. -->
-    <p class="cta-note" id="hero-note">macOS 15 or later · Apple silicon or Intel · no account, ever</p>
+    <p class="cta-note" id="hero-note">macOS 15 or later · Apple silicon or Intel · no account, ever · <a href="#install">or with Homebrew</a></p>
 
     <figure class="shot">
       <img src="img/demo.gif" alt="The rings beside the notch open into the usage panel when the pointer rests on them, showing cost, pace and advice, then close again.">
@@ -502,6 +502,9 @@ brew install --cask notchmeter</div>
     if (notice) notice.hidden = false;
     if (cta) cta.hidden = true;
     if (line) line.hidden = true;
+    // The header's and the hero's buttons download the DMG in one click; on Windows they lead to the notice instead.
+    var dmg = document.querySelectorAll('[data-mac-dmg]');
+    for (var i = 0; i < dmg.length; i++) dmg[i].setAttribute('href', '#install');
     if (hero) hero.textContent = 'macOS 15 or later · no Windows or Linux version · no account, ever';
   } catch (e) {}
 })();

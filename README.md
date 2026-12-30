@@ -6,6 +6,10 @@ Every figure sourced, dated and tested — here is the document: [docs/accuracy.
 
 [![License: MIT](https://img.shields.io/github/license/Amir-Hackett/notchmeter)](LICENSE) [![CI](https://github.com/Amir-Hackett/notchmeter/actions/workflows/ci.yml/badge.svg)](https://github.com/Amir-Hackett/notchmeter/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/Amir-Hackett/notchmeter)](https://github.com/Amir-Hackett/notchmeter/releases/latest) [![Downloads](https://img.shields.io/github/downloads/Amir-Hackett/notchmeter/total)](https://github.com/Amir-Hackett/notchmeter/releases)
 
+**[Download for macOS](https://github.com/Amir-Hackett/notchmeter/releases/latest/download/Notchmeter.dmg)** · [notchmeter.com](https://www.notchmeter.com) · [Guides](https://www.notchmeter.com/guides/) · [Homebrew](#install) · [Support the project](https://buy.stripe.com/8x2bIVbYF8wsgP2cvVao800)
+
+Free, MIT, signed and notarised. macOS 15 or later, Apple silicon or Intel.
+
 ![Rings beside the notch open into the usage panel on hover](docs/media/demo.gif)
 
 *Hover the rings beside the notch and the panel opens: cost, pace, projections and what to do next.*
@@ -17,8 +21,6 @@ Every figure sourced, dated and tested — here is the document: [docs/accuracy.
 **Cursor works differently, so it gets its own treatment.** Cursor's hooks report less than the other assistants': no task list, no plan, and no event that says it is waiting for you. Notchmeter reads the rest from Cursor itself. A plan appears on its chat's row when Cursor creates it, before it is built, with its to-dos, **View Plan** and **Build**, and the turn that builds it is named for the plan. Two switches under Settings › Assistants › Cursor, both off until you turn them on, let you answer it: *Require notch approval for every command* holds each shell command and MCP call for Allow or Deny in the notch, and *Mirror Cursor's cards* opens the notch on Cursor's own Run prompt and its switch-to-Plan-Mode card, with Cursor's buttons, and presses the one you pick in Cursor; a question Cursor asks is answered there too: pick a choice and press Continue, as in Cursor; one asked while Cursor's window is minimised or hidden still reaches the notch, shown with a button that brings Cursor back to answer it. A Cursor chat whose commands keep failing says *May be stuck*. What each one reads, and the Accessibility permission the second needs: [docs/hooks.md](docs/hooks.md#cursor).
 
 ![The Sessions card with three Cursor chats. One asks to switch to Plan Mode, with Skip and Switch on its row. One is building a plan, its task list open at one of three done, with Cursor's Run prompt on the row: the command, Skip and Run. One has a plan ready, with its Plan mode chip, View Plan and Build.](docs/media/cursor-notch.png)
-
-**[notchmeter.com](https://www.notchmeter.com)** · [Download](https://github.com/Amir-Hackett/notchmeter/releases/latest/download/Notchmeter.dmg) · [Guides](https://www.notchmeter.com/guides/) · [Support the project](https://buy.stripe.com/8x2bIVbYF8wsgP2cvVao800)
 
 ## What it shows
 
