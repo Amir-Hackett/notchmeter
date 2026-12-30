@@ -807,6 +807,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "Поддержать %@…";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ — бесплатное приложение с открытым кодом. Звезда на GitHub помогает другим его найти.";
+"Star on GitHub" = "Поставить звезду на GitHub";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "Необязательная страница «плати сколько хочешь». В приложении ничего не скрыто, и после оплаты ничего не меняется.";
 "Show over the full-screen app" = "Показывать поверх полноэкранного приложения";
 "Always show over %@" = "Всегда показывать поверх %@";
@@ -1379,7 +1381,3 @@
 "Dropped into %@" = "Передано в %@";
 "Copied for %@ — paste it with ⌘V" = "Скопировано для %@ — вставьте через ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Некуда бросить: нет сессии с терминалом";
-
-/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
-"%@ is free and open source. A star on GitHub helps other people find it." = "%@ — бесплатное приложение с открытым кодом. Звезда на GitHub помогает другим его найти.";
-"Star on GitHub" = "Поставить звезду на GitHub";

@@ -808,6 +808,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "%@ unterstützen …";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ ist kostenlos und quelloffen. Ein Stern auf GitHub hilft anderen, es zu finden.";
+"Star on GitHub" = "Stern auf GitHub geben";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "Eine freiwillige Seite, auf der du zahlst, was du möchtest. Nichts in der App wird zurückgehalten, und nach dem Bezahlen ändert sich nichts.";
 "Show over the full-screen app" = "Über der Vollbild-App anzeigen";
 "Always show over %@" = "Immer über %@ anzeigen";
@@ -1380,7 +1382,3 @@
 "Dropped into %@" = "Abgelegt in %@";
 "Copied for %@ — paste it with ⌘V" = "Für %@ kopiert – mit ⌘V einfügen";
 "Nothing to drop that on: no session with a terminal" = "Nichts, worauf das abgelegt werden könnte: keine Sitzung mit Terminal";
-
-/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
-"%@ is free and open source. A star on GitHub helps other people find it." = "%@ ist kostenlos und quelloffen. Ein Stern auf GitHub hilft anderen, es zu finden.";
-"Star on GitHub" = "Stern auf GitHub geben";
