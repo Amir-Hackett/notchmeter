@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Every macOS agent-notch app compared (2026) · Notchmeter</title>
-<meta name="description" content="Twenty-three Mac apps for watching coding agents, notch apps and the monitors beside them, compared from their READMEs and sites as of 3 October 2026.">
+<meta name="description" content="Twenty-five Mac apps for watching coding agents, notch apps and the monitors beside them, compared from their READMEs and sites, October and December 2026.">
 <link rel="icon" href="../img/icon.png">
 <link rel="stylesheet" href="../style.css">
 <!-- No analytics, by decision (2026-09-07). See the note in index.html. -->
 
 <meta property="og:title" content="Every macOS agent-notch app compared (2026)">
-<meta property="og:description" content="Twenty-three apps, their licences, prices and star counts as of 3 October 2026, and where each one beats Notchmeter.">
+<meta property="og:description" content="Twenty-five apps, their licences, prices and star counts as of October and December 2026, and where each one beats Notchmeter.">
 <meta property="og:image" content="https://www.notchmeter.com/img/expanded.png">
 <meta property="og:url" content="https://www.notchmeter.com/guides/macos-agent-notch-apps-compared.html">
 <meta property="og:site_name" content="Notchmeter">
@@ -48,7 +48,7 @@
       <ul class="meta-strip">
         <li>Published <time datetime="2026-09-24">24 September 2026</time></li>
         <li class="stamp">Tested on Notchmeter 0.9.41</li>
-        <li>Stars and features checked 2026-10-03</li>
+        <li>Stars and features checked 2026-10-03; two apps added 2026-12-30</li>
       </ul>
     </div>
   </header>
@@ -56,19 +56,20 @@
   <div class="wrap guide-body">
     <div class="answer">
       <p class="label">The short answer</p>
-      <p>For the most agents, Vibe Island or the open-source CodeIsland. For the most polish and choice of look, AgentNotch. For the biggest community and no setup, Vibe Notch. For a character that reacts to your agents, Notchi or Buddi. For sessions with nothing ever written to your agents' config, agent-notch. For Claude and Codex limits with a usage history you can share, CodexIsland. For the most providers' limits, QuotaBar; for token counts across the most tools, on Linux and Windows too, TokenTracker. For a notch that stays empty until a limit is near, Headroom. For Claude Code's prompts with the diff in front of you and a guard on risky commands, ClaudeNotch. For running Claude Code sessions, worktrees and pull requests from one window, claude-control. For figures you can audit, several vendors' limits side by side and advice about them, Notchmeter.</p>
+      <p>For the most agents, Vibe Island or the open-source CodeIsland. For the most polish and choice of look, AgentNotch. For the biggest community and the most providers beside the notch, Codenotch. For no setup and the whole conversation in the notch, Vibe Notch. For a character that reacts to your agents, Notchi or Buddi. For sessions with nothing ever written to your agents' config, agent-notch. For Claude and Codex limits with a usage history you can share, CodexIsland. For the most providers' limits, QuotaBar; for token counts across the most tools, on Linux and Windows too, TokenTracker. For a notch that stays empty until a limit is near, Headroom. For Claude Code's prompts with the diff in front of you and a guard on risky commands, ClaudeNotch. For running Claude Code sessions, worktrees and pull requests from one window, claude-control. For figures you can audit, several vendors' limits side by side and advice about them, Notchmeter.</p>
     </div>
 
     <div class="note">
-      <p><strong>How this was put together.</strong> Star counts, licences and last-push dates are from GitHub's API, read on 24 September 2026 and again on 3 October 2026; a licence is given as GitHub reports it, with the README's own claim where the two differ. Features are from each project's own README, site or changelog, read on the first date and checked again on the second, when twelve were added: CodeIsland, Open Island, TokenTracker, Ping Island, claude-control, both apps called Claude Status, ClaudeNotch, QuotaBar, Headroom, Claude Pulse and NotchClaude. No two apps were run side by side for this page, so nothing here is a benchmark, and a feature missing from a project's own documentation is not proof it is missing from the app.</p>
+      <p><strong>How this was put together.</strong> Star counts, licences and last-push dates are from GitHub's API, read on 24 September 2026 and again on 3 October 2026; a licence is given as GitHub reports it, with the README's own claim where the two differ. Features are from each project's own README, site or changelog, read on the first date and checked again on the second, when twelve were added: CodeIsland, Open Island, TokenTracker, Ping Island, claude-control, both apps called Claude Status, ClaudeNotch, QuotaBar, Headroom, Claude Pulse and NotchClaude. Codenotch and DevBeacon were added on 30 December 2026 from their own README and site, read that day; the other rows were not read again then, so their counts are older. DevBeacon was suggested by its developer in <a href="https://github.com/Amir-Hackett/notchmeter/issues/204">a GitHub issue</a>. No two apps were run side by side for this page, so nothing here is a benchmark, and a feature missing from a project's own documentation is not proof it is missing from the app.</p>
     </div>
 
     <h2 id="table">The field at a glance</h2>
     <div class="tablewrap" role="region" aria-label="Agent-notch apps at a glance" tabindex="0">
       <table class="dtable">
-        <caption>Sorted by GitHub stars, checked 2026-10-03</caption>
+        <caption>Sorted by GitHub stars, checked 2026-10-03; Codenotch and DevBeacon added 2026-12-30</caption>
         <thead><tr><th scope="col">App</th><th scope="col" class="num">Stars</th><th scope="col">Licence</th><th scope="col">Last push</th><th scope="col">Price</th><th scope="col">How it learns about sessions</th></tr></thead>
         <tbody>
+          <tr><th scope="row"><a href="#codenotch">Codenotch</a></th><td class="num">3,289</td><td>MIT</td><td class="date">2026-12-14</td><td>Free</td><td>Session files the agents write; its README describes no hooks</td></tr>
           <tr><th scope="row"><a href="#vibe-notch">Vibe Notch</a></th><td class="num">2,515</td><td>Apache-2.0</td><td class="date">2026-04-20</td><td>Free</td><td>Hooks, installed on first launch</td></tr>
           <tr><th scope="row"><a href="#codeisland">CodeIsland</a></th><td class="num">2,456</td><td>MIT</td><td class="date">2026-09-24</td><td>Free</td><td>Hooks, written at launch and repaired if they drift</td></tr>
           <tr><th scope="row"><a href="#open-island">Open Island</a></th><td class="num">2,041</td><td>GPL-3.0</td><td class="date">2026-09-15</td><td>Free</td><td>Hooks installed from its Settings, plus transcripts and processes</td></tr>
@@ -89,19 +90,25 @@
           <tr><th scope="row"><a href="#claude-status-runlocal">Claude Status (runlocal.dev)</a></th><td class="num">6</td><td>MIT</td><td class="date">2026-10-03</td><td>Free</td><td>No sessions: a usage endpoint and local logs</td></tr>
           <tr><th scope="row"><a href="#headroom">Headroom</a></th><td class="num">2</td><td>MIT</td><td class="date">2026-09-22</td><td>Free</td><td>No sessions: usage endpoints</td></tr>
           <tr><th scope="row"><a href="#agentnotch-app">AgentNotch (agentnotch.app)</a></th><td class="num">—</td><td>Closed source</td><td class="date">v2.1.8, 2026-10-02</td><td>$9.99 once</td><td>Not described on its site</td></tr>
+          <tr><th scope="row"><a href="#devbeacon">DevBeacon</a></th><td class="num">—</td><td>Closed source</td><td class="date">v1.5.0, on its site 2026-12-30</td><td>€24.99 once, 14-day trial</td><td>Hooks</td></tr>
           <tr><th scope="row"><a href="#claude-pulse">Claude Pulse</a></th><td class="num">—</td><td>Closed source</td><td class="date">v1.0, April 2026</td><td>Free</td><td>Hooks, installed automatically</td></tr>
           <tr><th scope="row"><a href="#notchclaude">NotchClaude</a></th><td class="num">—</td><td>Closed source</td><td class="date">Not shown on its site</td><td>Free</td><td>No sessions: Claude Code's login</td></tr>
           <tr class="self"><th scope="row"><a href="#notchmeter">Notchmeter</a></th><td class="num">1</td><td>MIT</td><td class="date">2026-10-03</td><td>Free</td><td>Hooks, first added only on your click, after a backup, and kept current at launch unless you turn that off; terminal sessions without one are found and marked</td></tr>
         </tbody>
       </table>
     </div>
-    <p>Vibe Island's star count is for its public community repository, and its date is its latest release, from its changelog; the app itself is closed source, as are agentnotch.app, Claude Pulse and NotchClaude, which have no public repository to count. TokenTracker, claude-control and both apps called Claude Status are not notch apps; they are here because they watch the same agents.</p>
+    <p>Vibe Island's star count is for its public community repository, and its date is its latest release, from its changelog; the app itself is closed source, as are agentnotch.app, DevBeacon, Claude Pulse and NotchClaude, which have no public repository to count. TokenTracker, claude-control and both apps called Claude Status are not notch apps; they are here because they watch the same agents.</p>
 
     <h2 id="apps">Each app, and where it beats Notchmeter</h2>
 
+    <h3 id="codenotch">Codenotch</h3>
+    <p><a href="https://github.com/vinzdg/codenotch">vinzdg/codenotch</a>. Usage limits for more than twenty providers and local model runtimes in a small black notch on any screen edge, with an arc that spins while a session works and a ring that pulses when one is waiting on you.</p>
+    <p><strong>Where it beats Notchmeter:</strong> breadth and community. It has the most stars on this page and reads many more providers, among them Grok, Droid, Kiro, Amp, GLM, MiniMax and DeepSeek, and local models in Ollama and LM Studio. Two Claude Code or Codex logins are two rings, found on their own. A phone app shows the same readings over your local network, and there is a Windows version.</p>
+    <p><strong>Worth knowing:</strong> MIT and free, macOS 15 or later. Its README describes being told when a session waits, not answering it from the notch, and a click brings the session's app forward rather than its exact tab.</p>
+
     <h3 id="vibe-notch">Vibe Notch (formerly Claude Island)</h3>
     <p><a href="https://github.com/farouqaldori/vibe-notch">farouqaldori/vibe-notch</a>. Claude Code sessions in a Dynamic Island-style overlay, with permission approvals and the full chat history rendered in the notch.</p>
-    <p><strong>Where it beats Notchmeter:</strong> the largest community on this page, and two other apps here, MioIsland and Buddi, started from its code. No setup at all. It shows a session's conversation, which Notchmeter deliberately does not.</p>
+    <p><strong>Where it beats Notchmeter:</strong> a large community, and two other apps here, MioIsland and Buddi, started from its code. No setup at all. It shows a session's conversation, which Notchmeter deliberately does not.</p>
     <p><strong>Worth knowing:</strong> its README says it installs its hooks automatically on first launch and collects anonymous usage events with Mixpanel (app launched, session started). Its README calls it actively maintained; the last push was on 2026-04-20.</p>
 
     <h3 id="codeisland">CodeIsland</h3>
@@ -199,6 +206,11 @@
     <p><strong>Where it beats Notchmeter:</strong> it feels finished, since 2.1.7 it shows Cursor's cloud agents beside local ones, and its feedback from inside the app is anonymous, where Notchmeter's is filed under your own GitHub account or sent from your own address, because Notchmeter has no server to be anonymous through. The rest of what it had first, Notchmeter has matched since 0.9.0: a choice of panel colours and of how much desktop shows through, and a light Paper theme; distinct sounds for completions, questions, approvals, ready plans and other requests; a locally computed meter for the OpenCode Go plan, which publishes no usage endpoint; and a switch per display.</p>
     <p><strong>Worth knowing:</strong> closed source; $9.99 once, with a three-day trial that needs no card and a 14-day refund. Its site does not say how it reads sessions; its changelog records that its Live Prompts <em>"can no longer overwrite your agent's configuration, and every write leaves a backup"</em>. Not the AppGram project above.</p>
 
+    <h3 id="devbeacon">DevBeacon</h3>
+    <p><a href="https://www.mjanssen.nl/devbeacon">mjanssen.nl/devbeacon</a>. Live status for Claude Code, Codex, Antigravity, Grok Build, Pi, Mistral Vibe and GitHub Copilot CLI in the notch or menu bar, with a robot for each session, approvals from the notch, and a window for sessions, usage and Git.</p>
+    <p><strong>Where it beats Notchmeter:</strong> what surrounds the session. It shows the lines an agent changed, conflicts and unpushed commits across your repositories, and a timeline you can scrub through. It can keep the Mac awake while agents work, and it has an iPhone app with widgets. It also covers Grok Build, Pi and Mistral Vibe.</p>
+    <p><strong>Worth knowing:</strong> closed source; €24.99 once for all your own Macs, after a 14-day trial that asks for no account. It needs macOS 26 or later. An approval you do not answer in the time you set, 30 to 70 seconds, is denied, where Notchmeter hands it back to the terminal. Approvals cover Claude Code, Antigravity and Grok Build, per its site.</p>
+
     <h3 id="claude-pulse">Claude Pulse</h3>
     <p><a href="https://claudepulse.app/">claudepulse.app</a>. Every Claude Code session on the Mac in the notch, with tool calls approved or denied there, and the five-hour window, the weekly limit and each session's context fill beside them.</p>
     <p><strong>Where it beats Notchmeter:</strong> approval in batches, with <code>rm -rf</code>, <code>DROP TABLE</code> and a force-push always left for you to confirm, and a notch that bounces instead of opening when you are already looking at that session.</p>
@@ -258,7 +270,7 @@
     <h2>Try the one that shows its work</h2>
     <p class="section-lede">Free, MIT licensed, and it never signs in anywhere.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="../index.html#install">Download for macOS</a>
+      <a class="btn btn-primary" href="https://github.com/Amir-Hackett/notchmeter/releases/latest/download/Notchmeter.dmg">Download for macOS</a>
       <a class="btn btn-ghost" href="https://github.com/Amir-Hackett/notchmeter">View the source</a>
     </div>
   </div>
