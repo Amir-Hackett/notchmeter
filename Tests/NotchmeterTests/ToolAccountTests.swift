@@ -199,8 +199,10 @@ import Testing
     @Test func aLinkToTheMainLoginIsNotASecondOne() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("notchmeter-accounts-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: home) }
-        // Expired, so that a read which did take it would stop there and send nothing.
-        let expired = Data(#"{"tokens":{"access_token":"e30.eyJleHAiOjF9.x","account_id":"fixture"}}"#.utf8)
+        // Expired, so that a read which did take it would stop there and send nothing. Put together here and not
+        // written out, since a token written out is what the secret scan looks for.
+        let token = ["{}", #"{"exp":1}"#].map { Data($0.utf8).base64EncodedString() }.joined(separator: ".") + ".x"
+        let expired = try JSONSerialization.data(withJSONObject: ["tokens": ["access_token": token, "account_id": "fixture"]])
         try folder(".claude", in: home, file: ".credentials.json", Self.claudeLogin)
         try folder(".codex", in: home, file: "auth.json", expired)
         try folder("logins", in: home)

@@ -1,0 +1,3 @@
+# A made-up token in a test, base64 of {"exp":1}: no login of anyone's. The test no longer writes it out; this one
+# commit still does. One finding in one commit, so the scan goes on looking at everything else.
+46494be20e0243ad68c8fc4dada28fe21e7f6bf5:Tests/NotchmeterTests/ToolAccountTests.swift:generic-api-key:203
