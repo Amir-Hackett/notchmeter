@@ -1362,3 +1362,7 @@
 "Dropped into %@" = "已放入 %@";
 "Copied for %@ — paste it with ⌘V" = "已為 %@ 複製 – 用 ⌘V 貼上";
 "Nothing to drop that on: no session with a terminal" = "沒有可放置的目標：沒有帶終端機的工作階段";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ 免費且開放原始碼。在 GitHub 上給一顆星，能幫助更多人發現它。";
+"Star on GitHub" = "在 GitHub 上加星";

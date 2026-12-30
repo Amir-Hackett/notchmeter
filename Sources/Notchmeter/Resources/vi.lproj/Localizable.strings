@@ -1362,3 +1362,7 @@
 "Dropped into %@" = "Đã thả vào %@";
 "Copied for %@ — paste it with ⌘V" = "Đã sao chép cho %@ – dán bằng ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Không có nơi để thả: không có phiên nào có terminal";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ miễn phí và là mã nguồn mở. Một ngôi sao trên GitHub giúp người khác tìm thấy nó.";
+"Star on GitHub" = "Gắn sao trên GitHub";

@@ -1455,6 +1455,11 @@ struct NotchExpandedView: View {
                     }
                     .modifier(PanelEntranceStep(index: index, arrived: arrived))
                 }
+                if store.showsStarAsk {
+                    StarAskLine(open: { store.openRepository() }, dismiss: { store.dismissStarAsk() })
+                        .padding(.horizontal, prefs.density.cardPadding)
+                        .modifier(PanelEntranceStep(index: parts.count, arrived: arrived))
+                }
             }
         }
         .padding(.horizontal, Self.contentHorizontalPadding)

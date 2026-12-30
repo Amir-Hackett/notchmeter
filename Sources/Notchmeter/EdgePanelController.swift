@@ -258,6 +258,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
         switch output {
         case .expand:
             expanded = true
+            store.panelOpens()
             if !hover.isOffScreen() { store.refreshAll(force: false) }
         case .collapse:
             expanded = false
@@ -565,7 +566,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
                  // budget is set, and monthlyBudgetUSD reads it only while one is.
                  prefs.monthlyBudgetUSD, prefs.currencyConversion, prefs.sessionsCard, prefs.jumpToTerminal, store.panelOpenedForPrompt,
                  store.attentionNotice?.session.id, store.hooksInstalled, store.openCodePluginInstalled, store.openSessionLists, store.planPreviews, store.promptFocus,
-                 store.unfoldedSuggestions, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent,
+                 store.unfoldedSuggestions, store.showsStarAsk, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent,
                  prefs.usageStyle, prefs.hourClock, prefs.sessionRows, prefs.sessionRowLead)
             layout(animated: false)
             hover.dwell = prefs.hoverDelay

@@ -1379,3 +1379,7 @@
 "Dropped into %@" = "已放入 %@";
 "Copied for %@ — paste it with ⌘V" = "已为 %@ 复制 – 用 ⌘V 粘贴";
 "Nothing to drop that on: no session with a terminal" = "没有可放置的目标：没有带终端的会话";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ 免费且开源。在 GitHub 上点一颗星，能帮助更多人发现它。";
+"Star on GitHub" = "在 GitHub 上加星";

@@ -1379,3 +1379,7 @@
 "Dropped into %@" = "Déposé dans %@";
 "Copied for %@ — paste it with ⌘V" = "Copié pour %@ – collez-le avec ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Rien sur quoi le déposer : aucune session avec un terminal";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ est gratuit et open source. Une étoile sur GitHub aide d'autres personnes à le trouver.";
+"Star on GitHub" = "Mettre une étoile sur GitHub";

@@ -343,6 +343,8 @@ final class UsageStore {
     var attentionNotice: AttentionNotice?
     /// Where the last dropped file went (FileDrop), shown on the panel for FileDrop.Notice.duration.
     var dropNotice: FileDrop.Notice?
+    /// The one ask for a star is on the open panel (StarAsk).
+    private(set) var starAsk = false
     /// The Sessions card's open lists, as "<session id>/agents" or "<session id>/todos" (SessionsCard.listKey).
     /// Held here and not as a row's own state because the panel is sized from a separate measuring copy of its
     /// content (NotchController.expandedContentSize): a list opened in view state alone grew the drawn card and
@@ -2899,6 +2901,7 @@ final class UsageStore {
         // waiting as for a pass, because the terminal is asking or has moved on, not acting on this.
         let delivered = reply.map { $0.answer(Hook.Answer.line(for: decision)) } ?? true
         let behavior = delivered ? decision.behavior : "lost"
+        if delivered, decision != .pass, prefs.firstAnswerAt == nil { prefs.firstAnswerAt = now }
         let session = sessions.resolve(requestID: requestID, resumes: delivered && decision != .pass, now: now)
         log.info("decision \(behavior, privacy: .public) for a \(kind ?? "gone", privacy: .public) request")
         Oracle.shared.emit("decision", Self.decisionFields(request: requestID, kind: kind, behavior: behavior, session: session?.id,
@@ -3589,7 +3592,37 @@ extension UsageStore {
     /// let go, and the next View Plan reads the file as it is then. One open on another display keeps it.
     func panelClosed() {
         guard !panelIsOpen() else { return }
+        starAsk = false
         closePlanPreviews()
+    }
+
+    /// A panel is about to open. The ask for a star goes on it if it is due, and is spent by that: a panel closed
+    /// before it was read is not a reason to ask twice.
+    func panelOpens(now: Date = Date()) {
+        let busy = panelOpenedForPrompt || attentionNotice != nil || somethingWaits(now: now)
+        guard StarAsk.due(answered: prefs.firstAnswerAt, asked: prefs.starAsked, busy: busy, hidden: screenCaptured, now: now) else { return }
+        prefs.starAsked = true
+        starAsk = true
+        Oracle.shared.emit("starAsk", ["action": "shown"])
+    }
+
+    /// Whether the panel draws the ask: never under a request that arrived while it was up, nor on a shared screen.
+    var showsStarAsk: Bool { starAsk && !screenCaptured && !somethingWaits(now: Date()) }
+
+    private func somethingWaits(now: Date) -> Bool {
+        !sessions.pending(now: now).isEmpty || cursorCards.contains { !$0.value.isEmpty }
+    }
+
+    /// The panel's link and Settings › About's, which answers the ask before it is made.
+    func openRepository() {
+        starAsk = false
+        prefs.starAsked = true
+        openURL(AppInfo.repositoryURL)
+    }
+
+    func dismissStarAsk() {
+        starAsk = false
+        Oracle.shared.emit("starAsk", ["action": "dismissed"])
     }
 
     /// A plan shown on a row whose chat has since made another, or has none now, is let go: the row no longer

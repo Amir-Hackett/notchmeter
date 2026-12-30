@@ -1367,6 +1367,14 @@ final class Preferences {
             report(Keys.offerShareCard, offerShareCardAfterUpdate, changed: offerShareCardAfterUpdate != oldValue)
         }
     }
+    /// When a request was first answered from the notch, and whether the one ask for a star has been made since
+    /// (StarAsk).
+    var firstAnswerAt: Date? {
+        didSet { defaults.set(firstAnswerAt, forKey: Keys.firstAnswerAt) }
+    }
+    var starAsked: Bool {
+        didSet { defaults.set(starAsked, forKey: Keys.starAsked) }
+    }
     /// The version an update left the offer waiting for; nil once it has been shown or dropped, which is what makes
     /// it once per version.
     var shareCardOfferPending: String? {
@@ -1540,6 +1548,8 @@ final class Preferences {
         static let shareCardTheme = "shareCardTheme"
         static let shareCardSignature = "shareCardSignature"
         static let shareCardHidden = "shareCardHidden"
+        static let firstAnswerAt = "firstAnswerAt"
+        static let starAsked = "starAsked"
         static let offerShareCard = "offerShareCardAfterUpdate"
         static let shareCardOfferPending = "shareCardOfferPending"
         static let lastLaunchedVersion = "lastLaunchedVersion"
@@ -1712,6 +1722,8 @@ final class Preferences {
         shareCardSignature = defaults.string(forKey: Keys.shareCardSignature) ?? ""
         shareCardHidden = Set((defaults.array(forKey: Keys.shareCardHidden) as? [String] ?? []).compactMap(ToolID.init(rawValue:)))
         offerShareCardAfterUpdate = defaults.object(forKey: Keys.offerShareCard) as? Bool ?? true
+        firstAnswerAt = defaults.object(forKey: Keys.firstAnswerAt) as? Date
+        starAsked = defaults.bool(forKey: Keys.starAsked)
         shareCardOfferPending = defaults.string(forKey: Keys.shareCardOfferPending)
         lastLaunchedVersion = defaults.string(forKey: Keys.lastLaunchedVersion)
         let status = SMAppService.mainApp.status
@@ -2122,6 +2134,10 @@ final class Preferences {
 
     /// Empties this app's defaults domain; the caller relaunches, so nothing here needs to be re-read.
     static func resetAll(defaults: UserDefaults = .standard, bundleIdentifier: String? = Bundle.main.bundleIdentifier) {
+        // The one thing a reset keeps: asked once is asked once (StarAsk), and starting the settings over is no
+        // wish to be asked again.
+        let asked = defaults.bool(forKey: Keys.starAsked)
+        defer { if asked { defaults.set(true, forKey: Keys.starAsked) } }
         if let bundleIdentifier {
             defaults.removePersistentDomain(forName: bundleIdentifier)
         } else {

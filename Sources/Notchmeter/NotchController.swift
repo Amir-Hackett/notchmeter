@@ -721,6 +721,7 @@ final class NotchController: NSObject, PanelPresenting {
     private func act(_ output: HoverIntent.Output, cause: PanelCause) {
         switch output {
         case .expand:
+            store.panelOpens()
             if !hover.isOffScreen() { store.refreshAll(force: false) }
             // The opening is carried out inside the task; until then news arriving in the same turn (a glance or
             // Open the panel for the very message that made it) must not put up a peek the panel then covers.
@@ -971,7 +972,7 @@ final class NotchController: NSObject, PanelPresenting {
                  // budget is set, and monthlyBudgetUSD reads it only while one is.
                  prefs.monthlyBudgetUSD, prefs.currencyConversion, prefs.compactSide, prefs.autoCompactFit, prefs.sessionsCard, prefs.jumpToTerminal, store.hooksInstalled, store.openCodePluginInstalled,
                  store.openSessionLists, store.planPreviews, store.peek, prefs.notchNews, prefs.ringSymbols,
-                 prefs.notchNewsStyle, store.unfoldedSuggestions, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial,
+                 prefs.notchNewsStyle, store.unfoldedSuggestions, store.showsStarAsk, prefs.panelMode, store.openPanelRows, prefs.panelTheme, prefs.panelMaterial,
                  prefs.panelTheme, prefs.panelMaterial, prefs.panelAccent, prefs.usageStyle, prefs.hourClock,
                  prefs.closedWhileWorking, prefs.closedWhenQuiet, store.closedNotchPhase, prefs.sessionRows, prefs.sessionRowLead,
                  prefs.fileDrop)

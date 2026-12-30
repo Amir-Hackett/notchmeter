@@ -1379,3 +1379,7 @@
 "Dropped into %@" = "Dropped into %@";
 "Copied for %@ — paste it with ⌘V" = "Copied for %@ — paste it with ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Nothing to drop that on: no session with a terminal";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ is free and open source. A star on GitHub helps other people find it.";
+"Star on GitHub" = "Star on GitHub";

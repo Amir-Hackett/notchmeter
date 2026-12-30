@@ -855,6 +855,8 @@ enum AppInfo {
     /// The optional pay-what-you-want page (Stripe Payment Link): Settings › About, the README and the site all
     /// point at this one URL, so a change here is the whole change.
     static let supportURL = URL(string: "https://buy.stripe.com/8x2bIVbYF8wsgP2cvVao800")!
+    /// The project's page, where a star is given: the panel's one ask (StarAsk) and Settings › About.
+    static let repositoryURL = URL(string: "https://github.com/\(Feedback.repository)")!
 }
 
 /// Whether two reported resets are the same period.

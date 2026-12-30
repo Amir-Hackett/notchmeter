@@ -1362,3 +1362,7 @@
 "Dropped into %@" = "%@에 놓았습니다";
 "Copied for %@ — paste it with ⌘V" = "%@용으로 복사했습니다 – ⌘V로 붙여넣기";
 "Nothing to drop that on: no session with a terminal" = "놓을 곳이 없습니다: 터미널이 있는 세션이 없습니다";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@은(는) 무료 오픈 소스입니다. GitHub에 스타를 남기면 다른 사람들이 찾는 데 도움이 됩니다.";
+"Star on GitHub" = "GitHub에서 스타 남기기";

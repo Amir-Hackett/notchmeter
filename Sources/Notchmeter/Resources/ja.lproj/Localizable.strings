@@ -1362,3 +1362,7 @@
 "Dropped into %@" = "%@ にドロップしました";
 "Copied for %@ — paste it with ⌘V" = "%@ 用にコピーしました – ⌘V で貼り付け";
 "Nothing to drop that on: no session with a terminal" = "ドロップ先がありません：ターミナルのあるセッションがありません";
+
+/* The one ask for a star, on the panel, and the link in Settings › About (StarAsk, SettingsWindow) */
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ は無料のオープンソースです。GitHub でスターを付けると、ほかの人が見つけやすくなります。";
+"Star on GitHub" = "GitHub でスターを付ける";
