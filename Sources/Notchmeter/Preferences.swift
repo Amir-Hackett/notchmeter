@@ -1838,9 +1838,14 @@ final class Preferences {
     }
 
     /// The reading's windows in the order the card shows them, hidden ones left out, and never empty while the
-    /// reading has a window: a preference that hides every one reads as "show the first" (WindowFloor).
+    /// reading has a window: a preference that hides every one reads as "show the first" (WindowFloor). Where another
+    /// login's windows are in the reading too (UsageStore.ringReading), the floor is still the tool's own login's: a
+    /// window of the other one on show is no reason to take the last of these away, nor its ring.
     func shownWindows(of reading: UsageReading) -> [LimitWindow] {
-        WindowFloor.shown(reading.windows) { isHidden($0, of: reading.tool) }
+        let hidden = { self.isHidden($0, of: reading.tool) }
+        let own = reading.windows.filter { !$0.isAccount }
+        guard !own.isEmpty else { return WindowFloor.shown(reading.windows, hidden: hidden) }
+        return WindowFloor.shown(own, hidden: hidden) + reading.windows.filter { $0.isAccount && !hidden($0) }
     }
 
     /// The Hide checkbox's write. Before it applies, a window the floor is showing against its stored preference

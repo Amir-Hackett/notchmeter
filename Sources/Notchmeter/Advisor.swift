@@ -392,14 +392,16 @@ enum Advisor {
         }
     }
 
-    /// A tool's logins with a tool-wide limit to weigh, its own first, each with the most used of them.
+    /// A tool's logins with a tool-wide limit to weigh, its own first, each with the most used of them. The spend
+    /// limit counts though a status line gives it no period: a login that has used it up has no room, whatever its
+    /// week says. Extra usage does not, being what comes on top of the limits.
     private static func logins(of tool: ToolID, in context: Context) -> [(id: String?, name: String, paid: Bool, tightest: LimitWindow)] {
         let accounts = context.accounts.filter { $0.reading.tool == tool }
         guard !accounts.isEmpty else { return [] }
         let own = context.readings.filter { $0.tool == tool }.map { (id: String?.none, name: L("%@ main login", tool.displayName), reading: $0) }
         let all = own + accounts.map { (id: String?.some($0.id), name: "\(tool.displayName) \($0.name)", reading: $0.reading) }
         return all.compactMap { login in
-            let limits = login.reading.windows.filter { $0.usedFraction != nil && $0.model == nil && $0.periodDuration != nil && !$0.isComparison }
+            let limits = login.reading.windows.filter { $0.usedFraction != nil && $0.model == nil && ($0.periodDuration != nil || $0.id == "spend_limit") && !$0.isComparison }
             guard let tightest = limits.max(by: { ($0.usedFraction ?? 0) < ($1.usedFraction ?? 0) }) else { return nil }
             return (login.id, login.name, login.reading.isPaid, tightest)
         }

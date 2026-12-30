@@ -33,10 +33,14 @@ actor CodexProvider: UsageProvider {
     private let readResetCredits: @Sendable () -> Bool
     /// A login beside the one Codex uses by itself (ToolAccounts.swift).
     private let secondLogin: Bool
+    /// The homes the first login is read from, whose `auth.json` a second login's may turn out to be a link to.
+    private let mainHomes: [URL]
 
     init(session: URLSession? = nil, root: URL = CodexProvider.defaultHome(), defaults: UserDefaults = .standard,
-         readResetCredits: (@Sendable () -> Bool)? = nil, secondLogin: Bool = false) {
+         readResetCredits: (@Sendable () -> Bool)? = nil, secondLogin: Bool = false,
+         mainHomes: [URL] = [CodexProvider.defaultHome(), Paths.home.appendingPathComponent(".codex")]) {
         self.secondLogin = secondLogin
+        self.mainHomes = mainHomes
         self.session = session
         self.root = root
         self.readResetCredits = readResetCredits ?? ProviderOptIn.codexResetCredits.reader(defaults)
@@ -57,7 +61,9 @@ actor CodexProvider: UsageProvider {
     }
 
     func fetch() async throws -> UsageReading {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent("auth.json")) else {
+        let file = root.appendingPathComponent("auth.json")
+        guard !(secondLogin && ToolAccount.isLink(file, toOneOf: mainHomes.map { $0.appendingPathComponent("auth.json") })),
+              let data = try? Data(contentsOf: file) else {
             throw ProviderError.notSignedIn(L("Sign in to Codex (run `codex login`) to read your usage"))
         }
         let auth = try Self.parseAuth(data)

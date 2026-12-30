@@ -171,7 +171,7 @@ actor ClaudeProvider: UsageProvider {
     static func resolveCredentials(configDir: URL, mayPrompt: Bool, environment: [String: String] = ProcessInfo.processInfo.environment,
                                    keychain: (_ prompt: Bool) throws -> Data = { try Keychain.genericPassword(service: keychainService, prompt: $0) },
                                    securityTool: () -> Data? = { Keychain.genericPasswordViaSecurityTool(service: keychainService) },
-                                   ownLoginOnly: Bool = false) throws -> ClaudeCredentials {
+                                   ownLoginOnly: Bool = false, mainFiles: [URL] = []) throws -> ClaudeCredentials {
         var denied: OSStatus?
         do {
             return try parseCredentials(try keychain(false))
@@ -199,7 +199,8 @@ actor ClaudeProvider: UsageProvider {
                 throw ProviderError.unavailable(L("Keychain read failed: %@", Keychain.describe(status)))
             }
         }
-        let files = ownLoginOnly ? [configDir.appendingPathComponent(".credentials.json")] : credentialFiles(configDir: configDir)
+        // A second login's file that is a link to the main login's is the main login, and is no login of this one's.
+        let files = ownLoginOnly ? [configDir.appendingPathComponent(".credentials.json")].filter { !ToolAccount.isLink($0, toOneOf: mainFiles) } : credentialFiles(configDir: configDir)
         for file in files {
             if let data = try? Data(contentsOf: file), let parsed = try? parseCredentials(data) { return parsed }
         }
@@ -225,7 +226,7 @@ actor ClaudeProvider: UsageProvider {
     /// own Keychain item, then `.credentials.json` in the folder. The chain above ends in `~/.claude`'s file and a
     /// token from the environment, which are right for the default login and would here put one account's figures
     /// under another's name.
-    static func resolveCredentials(account: ToolAccount, mayPrompt: Bool,
+    static func resolveCredentials(account: ToolAccount, mayPrompt: Bool, mainFiles: [URL] = credentialFiles(configDir: defaultConfigDir()),
                                    keychain: (_ service: String, _ prompt: Bool) throws -> Data = { try Keychain.genericPassword(service: $0, prompt: $1) },
                                    securityTool: (_ service: String) -> Data? = { Keychain.genericPasswordViaSecurityTool(service: $0) }) throws -> ClaudeCredentials {
         var service = keychainServices(folder: account.folder)[0]
@@ -245,7 +246,7 @@ actor ClaudeProvider: UsageProvider {
             throw KeychainError.notFound
         }
         return try resolveCredentials(configDir: URL(fileURLWithPath: account.folder), mayPrompt: mayPrompt, environment: [:],
-                                      keychain: read, securityTool: { securityTool(service) }, ownLoginOnly: true)
+                                      keychain: read, securityTool: { securityTool(service) }, ownLoginOnly: true, mainFiles: mainFiles)
     }
 
     /// The Keychain items Claude Code can have written for a config folder that is not its default: the default

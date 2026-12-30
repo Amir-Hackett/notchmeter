@@ -25,7 +25,7 @@ struct ToolAccount: Identifiable, Equatable, Hashable, Sendable {
         self.tool = tool
         self.folder = Self.normalised(folder)
         self.added = added
-        id = Self.tag(of: self.folder)
+        id = Self.id(tool, folder: self.folder)
     }
 
     /// The tools a second login can be read for: the two that keep the whole of a login in one folder a variable
@@ -57,24 +57,37 @@ struct ToolAccount: Identifiable, Equatable, Hashable, Sendable {
     }
 
     /// The first eight hex digits of the SHA-256 of a path, the way Claude Code tags the Keychain item of a login
-    /// kept outside the default folder (docs/accuracy.md gives the source). It is also the account's id here: it is
-    /// the same on every launch, and it keeps the folder's name, which may be a client's, out of the drain log, the
+    /// kept outside the default folder (docs/accuracy.md gives the source). The account's id here is made of it too
+    /// (`id(_:folder:)`): it is the same on every launch, and it keeps the folder's name, which may be a client's, out of the drain log, the
     /// exports and the diagnostics.
     static func tag(of path: String) -> String {
         let digest = SHA256.hash(data: Data(path.precomposedStringWithCanonicalMapping.utf8))
         return digest.prefix(4).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The tag of the login a command runs under, from its own environment; nil when the variable is not set, which
+    /// An account's id: for Claude Code its Keychain item's tag, and for another tool the tag of the path with the
+    /// tool before it, so one folder that holds a login of each is two accounts.
+    static func id(_ tool: ToolID, folder: String) -> String {
+        tag(of: tool == .claude ? folder : "\(tool.rawValue):\(folder)")
+    }
+
+    /// The id of the login a command runs under, from its own environment; nil when the variable is not set, which
     /// is every session of the login the tool uses by itself.
     static func tag(for tool: ToolID, environment: [String: String]) -> String? {
         guard let variable = variable(of: tool), let folder = environment[variable], !folder.isEmpty else { return nil }
-        return tag(of: normalised(folder))
+        return id(tool, folder: normalised(folder))
     }
 
     /// Whether a value off the socket can be a tag at all.
     static func isTag(_ value: String) -> Bool {
         value.count == 8 && value.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    /// Whether `url` is one of `others`, by its own path or through a link anywhere in it.
+    static func isLink(_ url: URL, toOneOf others: [URL]) -> Bool {
+        func resolved(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
+        let path = resolved(url)
+        return others.contains { resolved($0) == path }
     }
 
     /// What the account is called until the user names it: what follows the tool in the folder's name, with a
@@ -120,7 +133,9 @@ struct ToolAccountFinder: Sendable {
             guard let prefix = ToolAccount.folderPrefix(of: tool) else { return [] }
             let found = entries.filter { $0.hasPrefix(prefix) }.sorted()
                 .map { ToolAccount(tool: tool, folder: home.appendingPathComponent($0).path) }
-                .filter { holdsLogin($0) }
+                // One switched off is not looked into at all: it was found to hold a login before it had a switch,
+                // and its row stays for as long as its folder does.
+                .filter { settings.off.contains($0.id) ? isFolder($0) : holdsLogin($0) }
             // A folder the user added is kept whatever is in it, so that its row can say what is missing.
             let added = (settings.folders[tool.rawValue] ?? []).map { ToolAccount(tool: tool, folder: $0, added: true) }
             var seen: Set<String> = []
@@ -131,15 +146,18 @@ struct ToolAccountFinder: Sendable {
 
     /// Whether the folder is the one the tool uses by itself, through a link or not.
     func isOwn(_ account: ToolAccount) -> Bool {
-        let folder = Self.resolved(URL(fileURLWithPath: account.folder))
-        let own = [self.own[account.tool], home.appendingPathComponent(".\(account.tool.rawValue)")].compactMap { $0 }
-        return own.contains { Self.resolved($0) == folder }
+        ToolAccount.isLink(URL(fileURLWithPath: account.folder),
+                           toOneOf: [own[account.tool], home.appendingPathComponent(".\(account.tool.rawValue)")].compactMap { $0 })
+    }
+
+    private func isFolder(_ account: ToolAccount) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: account.folder, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     func holdsLogin(_ account: ToolAccount) -> Bool {
         let folder = URL(fileURLWithPath: account.folder)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: account.folder, isDirectory: &isDirectory), isDirectory.boolValue, !isOwn(account) else { return false }
+        guard isFolder(account), !isOwn(account) else { return false }
         switch account.tool {
         case .claude:
             if let data = ownFile(".credentials.json", in: folder, of: .claude), (try? ClaudeProvider.parseCredentials(data)) != nil { return true }
@@ -155,14 +173,9 @@ struct ToolAccountFinder: Sendable {
     /// A login file that is the folder's own: one linked to the tool's own login is the same account seen twice.
     private func ownFile(_ name: String, in folder: URL, of tool: ToolID) -> Data? {
         let file = folder.appendingPathComponent(name)
-        let resolved = Self.resolved(file)
         let own = [self.own[tool], home.appendingPathComponent(".\(tool.rawValue)")].compactMap { $0 }
-        guard !own.contains(where: { Self.resolved($0.appendingPathComponent(name)) == resolved }) else { return nil }
+        guard !ToolAccount.isLink(file, toOneOf: own.map { $0.appendingPathComponent(name) }) else { return nil }
         return try? Data(contentsOf: file)
-    }
-
-    private static func resolved(_ url: URL) -> String {
-        url.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     /// The provider that reads one account: the tool's own, pointed at the account's folder and at nothing else.

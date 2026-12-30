@@ -69,7 +69,7 @@ A work login and a personal one of Claude Code or Codex are metered side by side
 - **Advice and notifications** name the login. When one is nearly out and another has room, a line says so: "Claude Work has 60% of its weekly left." It never suggests a model that only the other login has left.
 - **One failing never touches the other.** Each is read, backed off and marked stale by itself.
 - **Hooks and the status line** tell the logins apart by the folder they ran under, when that login's own settings install them: the hook in `~/.claude` does not run for `~/.claude-work`, and Settings installs only the first.
-- **The Cost card, the plan value and the usage card** stay the first login's; add the other folder's `projects` under *Also read transcripts from* to count its spend in the total.
+- **The Cost card, the plan value and the usage card** stay the first login's. For Claude Code, adding the other folder's `projects` under *Also read transcripts from* counts its spend in the total; a second Codex login's spend is not counted.
 
 `notchmeter` prints the other logins after the tools, and `--json` lists them under their tool as `accounts`; the exit code stays the first login's.
 

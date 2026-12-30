@@ -275,6 +275,8 @@ final class UsageStore {
     @ObservationIgnored private let accountProvider: (ToolAccount) -> (any UsageProvider)?
     @ObservationIgnored private let accountCache: AccountReadingCache
     @ObservationIgnored private var accountReads: [String: AccountRead] = [:]
+    /// Counts the looks for other logins, so that only the newest one's answer is taken (`findAccounts`).
+    @ObservationIgnored private var accountScan = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// The socket the hook and status-line commands write to (HookSocket.swift); nil until `start`, and in a
     /// sidecar run, which must never take the running app's socket from under it.
@@ -3060,6 +3062,8 @@ final class UsageStore {
 /// What the store keeps of one account's reads beside its status: the provider, when it was last read, and the wait
 /// a failure earned it. One each, so that a vendor's Retry-After for one login never holds back another's.
 struct AccountRead {
+    /// Told apart from the one an account had before it was taken away and added again.
+    let slot = UUID()
     var provider: any UsageProvider
     var last: Date?
     var backoff: TimeInterval = 0
@@ -3137,6 +3141,21 @@ extension UsageStore {
         return own.with(windows: own.windows + others)
     }
 
+    /// A window the Hide boxes list, and the reading of the login it was found in, whose last window stays shown.
+    struct HideChoice: Identifiable {
+        let window: LimitWindow
+        let reading: UsageReading
+        var id: String { window.id }
+    }
+
+    /// What the Hide boxes list: the tool's own windows, then any that only another login has. A window hidden for
+    /// the tool is hidden for each of its logins, so it is listed once, under the vendor's name for it.
+    func hideChoices(_ tool: ToolID) -> [HideChoice] {
+        var seen: Set<String> = []
+        let readings = [status(tool).reading].compactMap { $0 } + meteredAccounts(of: tool).compactMap { status(of: $0).reading }
+        return readings.flatMap { reading in reading.windows.filter { seen.insert($0.id).inserted }.map { HideChoice(window: $0, reading: reading) } }
+    }
+
     /// The state a readout is drawn in. The tool's own, with the other logins' windows in its reading; and where the
     /// tool's own login has nothing to draw and nothing wrong with it, that of the logins that do.
     func ringStatus(_ tool: ToolID) -> ToolStatus {
@@ -3162,7 +3181,11 @@ extension UsageStore {
     func findAccounts() async {
         guard let accountFinder else { return }
         let settings = prefs.accounts
+        accountScan += 1
+        let scan = accountScan
         let found = await Task.detached(priority: .utility) { accountFinder.find(settings) }.value
+        // One that began before a folder was taken away would bring it back.
+        guard scan == accountScan else { return }
         setAccounts(found)
     }
 
@@ -3276,10 +3299,7 @@ extension UsageStore {
         let main = reading.flatMap(Advisor.mainWindow)
         inputs.exhaustedUntil = main.flatMap { ($0.usedFraction ?? 0) >= 1 ? $0.resetsAt : nil }
         guard case .after(let interval) = PollingPolicy.decide(inputs) else { return false }
-        if let line = read.statusline, line.standsIn(at: now) {
-            return PollingPolicy.endpointDue(besideStatusline: line.windows, reading: reading, lastEndpointRead: read.last,
-                                             lastReadFailed: read.backoff > 0, now: now).map { $0 <= now } ?? false
-        }
+        if read.statusline?.standsIn(at: now) == true { return !statuslineSuffices(for: account, now: now) }
         guard let last = read.last else { return true }
         // A window that has reset since the last read is read at once, as a tool's own reset timer does.
         let passed = reading?.windows.contains { window in
@@ -3287,6 +3307,14 @@ extension UsageStore {
             return resetsAt > last && resetsAt <= now
         } ?? false
         return now >= last.addingTimeInterval((passed ? 60 : interval) + read.backoff)
+    }
+
+    /// A fresh status line has this login's windows and the endpoint nothing due to add to them
+    /// (PollingPolicy.endpointDue): the endpoint is left alone, as it is for the tool's own login.
+    private func statuslineSuffices(for account: ToolAccount, now: Date) -> Bool {
+        guard let read = accountReads[account.id], let line = read.statusline, line.standsIn(at: now) else { return false }
+        return !(PollingPolicy.endpointDue(besideStatusline: line.windows, reading: accountStatuses[account.id]?.reading, lastEndpointRead: read.last,
+                                           lastReadFailed: read.backoff > 0, now: now).map { $0 <= now } ?? false)
     }
 
     /// The card's Refresh: the tool's own login, then the others.
@@ -3297,34 +3325,40 @@ extension UsageStore {
     }
 
     /// One read of one account, under the rules `refresh(_:force:interactive:)` keeps for a tool: an unforced read at
-    /// most once a minute, one read at a time, and a read the user asked for waits its turn rather than being lost.
+    /// most once a minute, one read at a time, a read the user asked for waits its turn rather than being lost, and any
+    /// other leaves the endpoint alone while the status line reports, whether a timer or a hook asked for it.
     func refresh(_ account: ToolAccount, force: Bool = false, interactive: Bool = false) async {
-        guard isMetered(account), let read = accountReads[account.id] else { return }
+        guard isMetered(account), var read = accountReads[account.id] else { return }
         if !force, let last = read.last, Date().timeIntervalSince(last) < 60 { return }
         if let running = read.inflight {
             guard interactive else { return }
             await running.value
-            guard accountReads[account.id]?.inflight == nil, isMetered(account) else { return }
+            guard let current = accountReads[account.id], current.inflight == nil, isMetered(account) else { return }
+            read = current
         }
+        if !interactive, statuslineSuffices(for: account, now: Date()) { return }
         guard account.tool != .claude || prefs.pollClaudeEndpoint else {
             if accountStatuses[account.id]?.reading == nil {
                 accountStatuses[account.id] = .idle(L("Claude's usage endpoint is not polled; install the status line and run a turn for a reading"))
             }
             return
         }
-        let provider = read.provider
-        let task = Task { await self.read(account, from: provider, interactive: interactive) }
+        let (provider, slot) = (read.provider, read.slot)
+        let task = Task { await self.read(account, from: provider, slot: slot, interactive: interactive) }
         accountReads[account.id]?.inflight = task
         await task.value
     }
 
-    private func read(_ account: ToolAccount, from provider: any UsageProvider, interactive: Bool) async {
-        defer { accountReads[account.id]?.inflight = nil }
+    /// `slot` is the account's as it was when the read began. One taken away and added again since has another, and
+    /// the old read then has no say in it: not its answer, nor whether a read is under way.
+    private func read(_ account: ToolAccount, from provider: any UsageProvider, slot: UUID, interactive: Bool) async {
+        guard accountReads[account.id]?.slot == slot else { return }
+        defer { if accountReads[account.id]?.slot == slot { accountReads[account.id]?.inflight = nil } }
         accountReads[account.id]?.last = Date()
         let outcome: Result<UsageReading, any Error>
         do { outcome = .success(try await provider.fetch(interactive: interactive)) } catch { outcome = .failure(error) }
         // Switched off, or its folder gone, while the read was out: the answer is dropped (see `read(_:from:interactive:)`).
-        guard isMetered(account) else { return }
+        guard isMetered(account), accountReads[account.id]?.slot == slot else { return }
         let cached = accountStatuses[account.id]?.reading
         let line = accountReads[account.id]?.statusline.flatMap { $0.standsIn(at: Date()) ? $0 : nil }
         // The id and never the name or the folder: the log is what a bug report carries.

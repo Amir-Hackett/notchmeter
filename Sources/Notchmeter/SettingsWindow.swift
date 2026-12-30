@@ -1414,7 +1414,7 @@ struct SettingsView: View {
             // One window is still worth the pickers: requiring two made them vanish without a word when a vendor's
             // reset left only one (Cursor Enterprise, 2026-09-18), which read as a bug rather than a choice.
             if let reading = store.ringReading(tool), !reading.windows.isEmpty {
-                WindowChoices(tool: tool, reading: reading, own: store.status(tool).reading ?? reading, prefs: prefs)
+                WindowChoices(tool: tool, reading: reading, hideChoices: store.hideChoices(tool), prefs: prefs)
             } else {
                 Text(subtitle(for: tool)).font(.caption).foregroundStyle(.secondary)
             }
@@ -2273,8 +2273,7 @@ private struct WindowChoices: View {
     let tool: ToolID
     /// What the rings can draw, every login's windows included.
     let reading: UsageReading
-    /// What the Hide boxes list: a window hidden for the tool is hidden for each of its logins, so it is listed once.
-    let own: UsageReading
+    let hideChoices: [UsageStore.HideChoice]
     let prefs: Preferences
 
     var body: some View {
@@ -2296,11 +2295,12 @@ private struct WindowChoices: View {
         .disabled(choices.isEmpty)
         // The checkboxes read from the shown set rather than the raw preference, so a window the floor is showing
         // against a stale preference reads as shown; the one window left is disabled, with the help saying why.
-        let shown = prefs.shownWindows(of: own)
         LabeledContent(L("Hide")) {
-            ForEach(own.windows) { window in
+            ForEach(hideChoices) { choice in
+                let window = choice.window
+                let shown = prefs.shownWindows(of: choice.reading)
                 let last = !WindowFloor.canHide(window, shown: shown)
-                Toggle(window.label, isOn: Binding(get: { !shown.contains { $0.id == window.id } }, set: { prefs.setHidden($0, window: window, in: own) }))
+                Toggle(window.label, isOn: Binding(get: { !shown.contains { $0.id == window.id } }, set: { prefs.setHidden($0, window: window, in: choice.reading) }))
                     .toggleStyle(.checkbox).controlSize(.small)
                     .disabled(last)
                     .help(last ? L("The last window a tool shows stays on the card: the rings and the menu bar would have nothing to draw without it. Show another window before hiding this one.") : L("Hiding a window takes it off the card and removes its number from beside the rings. A ring set to it stays."))

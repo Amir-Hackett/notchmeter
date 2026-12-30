@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Notchmeter
 
@@ -160,7 +161,63 @@ import Testing
         }
     }
 
+    /// Switched off is not looked into: a file that could not be read as a login would drop the row, and the Keychain
+    /// would be asked for the item of a folder without one.
+    @Test func aLoginSwitchedOffKeepsItsRowUnopened() throws {
+        try withHome { home in
+            try folder(".codex-work", in: home, file: "auth.json", Data("not opened".utf8))
+            try folder(".claude-work", in: home)
+            let asked = OSAllocatedUnfairLock(initialState: [String]())
+            var finder = finder(home)
+            finder.keychainHolds = { service in
+                asked.withLock { $0.append(service) }
+                return false
+            }
+            let codex = ToolAccount(tool: .codex, folder: home.appendingPathComponent(".codex-work").path)
+            let claude = ToolAccount(tool: .claude, folder: home.appendingPathComponent(".claude-work").path)
+            var settings = AccountSettings()
+            settings.off = [codex.id, claude.id]
+            #expect(finder.find(settings) == [claude, codex])
+            #expect(asked.withLock { $0 }.isEmpty)
+            settings.off = []
+            #expect(finder.find(settings).isEmpty, "on again, each has to hold a login")
+        }
+    }
+
+    /// One folder can hold a login of each tool, and they are two accounts.
+    @Test func oneFolderUnderBothToolsIsTwoAccounts() throws {
+        let claude = ToolAccount(tool: .claude, folder: "/Users/example/logins"), codex = ToolAccount(tool: .codex, folder: "/Users/example/logins")
+        #expect(claude.id != codex.id)
+        #expect(ToolAccount.tag(for: .claude, environment: ["CLAUDE_CONFIG_DIR": "/Users/example/logins/"]) == claude.id)
+        #expect(ToolAccount.tag(for: .codex, environment: ["CODEX_HOME": "/Users/example/logins/"]) == codex.id)
+        #expect(ToolAccount.isTag(codex.id))
+    }
+
     // MARK: - Its credential and no other
+
+    /// A folder added by hand is listed whatever is in it, so the link is refused where the file is read as well.
+    @Test func aLinkToTheMainLoginIsNotASecondOne() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("notchmeter-accounts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        // Expired, so that a read which did take it would stop there and send nothing.
+        let expired = Data(#"{"tokens":{"access_token":"e30.eyJleHAiOjF9.x","account_id":"fixture"}}"#.utf8)
+        try folder(".claude", in: home, file: ".credentials.json", Self.claudeLogin)
+        try folder(".codex", in: home, file: "auth.json", expired)
+        try folder("logins", in: home)
+        let logins = home.appendingPathComponent("logins")
+        let mainFile = home.appendingPathComponent(".claude/.credentials.json"), mainCodex = home.appendingPathComponent(".codex")
+        try FileManager.default.createSymbolicLink(at: logins.appendingPathComponent(".credentials.json"), withDestinationURL: mainFile)
+        try FileManager.default.createSymbolicLink(at: logins.appendingPathComponent("auth.json"), withDestinationURL: mainCodex.appendingPathComponent("auth.json"))
+
+        #expect(throws: ProviderError.notSignedIn(L("Sign in to Claude Code to read your usage"))) {
+            try ClaudeProvider.resolveCredentials(account: ToolAccount(tool: .claude, folder: logins.path), mayPrompt: false, mainFiles: [mainFile],
+                                                  keychain: { _, _ in throw KeychainError.notFound }, securityTool: { _ in nil })
+        }
+        let codex = CodexProvider(root: logins, readResetCredits: { false }, secondLogin: true, mainHomes: [mainCodex])
+        await #expect(throws: ProviderError.notSignedIn(L("Sign in to Codex (run `codex login`) to read your usage"))) {
+            _ = try await codex.fetch()
+        }
+    }
 
     /// The default login's chain ends in `~/.claude`'s file and a token from the environment; a second login's must
     /// not, or one account's figures would be shown under another's name.
@@ -329,6 +386,104 @@ import Testing
         }
     }
 
+    /// Every window of the tool's own login hidden, one is still shown (WindowFloor) and still has the ring, whatever
+    /// the other login has on show.
+    @Test func anotherLoginsWindowTakesNoRingFromAHiddenOne() async throws {
+        try await withStore("floor") { store, _, other, _ in
+            await store.refresh(.claude, force: true)
+            store.prefs.hiddenWindows[.claude] = ["five_hour", "seven_day"]
+            store.setAccounts([work])
+            await other.answer(.success(Self.reading([Self.session(0.6), Self.extra])))
+            await store.refresh(work, force: true)
+            let both = try #require(store.ringReading(.claude))
+            #expect(store.prefs.shownWindows(of: both).map(\.id) == ["five_hour", AccountWindows.id("extra_usage", account: work.id)])
+            #expect(store.prefs.ringWindows(of: both).map(\.id) == ["five_hour"])
+        }
+    }
+
+    nonisolated static let extra = LimitWindow(id: "extra_usage", label: .key("Extra usage"), usedFraction: 0.5, resetsAt: nil, amountUSD: 5)
+
+    @Test func aWindowOnlyTheOtherLoginHasCanBeHidden() async throws {
+        try await withStore("hide") { store, _, other, _ in
+            await store.refresh(.claude, force: true)
+            store.setAccounts([work])
+            await other.answer(.success(Self.reading([Self.session(0.6), Self.extra])))
+            await store.refresh(work, force: true)
+            let choices = store.hideChoices(.claude)
+            #expect(choices.map(\.id) == ["five_hour", "seven_day", "extra_usage"], "each window once, by the vendor's id")
+            let extra = try #require(choices.last)
+            store.prefs.setHidden(true, window: extra.window, in: extra.reading)
+            let shown = store.prefs.shownWindows(of: try #require(store.ringReading(.claude))).map(\.id)
+            #expect(shown == ["five_hour", "seven_day", AccountWindows.id("five_hour", account: work.id)])
+        }
+    }
+
+    // MARK: - Overlapping work
+
+    /// A look that began before a folder was taken away and ended after must not bring it back.
+    @Test func onlyTheNewestLookForLoginsCounts() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("notchmeter-accounts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        try folder("logins", in: home)
+        try folder(".claude-slow", in: home)
+        let suite = "NotchmeterTests.ToolAccounts.scan"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let held = DispatchSemaphore(value: 0)
+        var finder = finder(home)
+        finder.keychainHolds = { _ in
+            let first = calls.withLock { $0 += 1; return $0 == 1 }
+            // Bounded, so a look nobody lets go of fails the test rather than hanging the run.
+            if first { _ = held.wait(timeout: .now() + 20) }
+            return false
+        }
+        let prefs = Preferences(defaults: defaults)
+        prefs.accounts.folders["claude"] = [home.appendingPathComponent("logins").path]
+        let store = UsageStore(prefs: prefs, providers: [], cache: ReadingCache(defaults: defaults), defaults: defaults, drainLog: nil, reportFile: nil,
+                               accountFinder: finder, accountProvider: { _ in nil })
+        let old = Task { await store.findAccounts() }
+        for _ in 0..<2000 where calls.withLock({ $0 }) == 0 { try? await Task.sleep(nanoseconds: 2_000_000) }
+        #expect(calls.withLock { $0 } > 0, "the first look is under way")
+        await store.removeAccount(ToolAccount(tool: .claude, folder: home.appendingPathComponent("logins").path, added: true))
+        #expect(store.accounts.isEmpty)
+        held.signal()
+        await old.value
+        #expect(store.accounts.isEmpty)
+    }
+
+    /// Taken away and added again while a read is out: the old read's answer is dropped, and its end does not make
+    /// room for a second read beside the new one.
+    @Test func anOldReadHasNoSayInTheNewOnes() async throws {
+        let suite = "NotchmeterTests.ToolAccounts.slot"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = Preferences(defaults: defaults)
+        prefs.enabledTools = [.claude]
+        let first = ParkedProvider(tool: .claude), second = ParkedProvider(tool: .claude)
+        var providers = [first, second]
+        let store = UsageStore(prefs: prefs, providers: [], cache: ReadingCache(defaults: defaults), defaults: defaults, drainLog: nil, reportFile: nil,
+                               accountProvider: { _ in providers.removeFirst() })
+        store.setAccounts([work])
+        let old = Task { await store.refresh(work, force: true) }
+        #expect(await first.fetchesBegun(1, within: 10))
+        store.setAccounts([])
+        store.setAccounts([work])
+        let new = Task { await store.refresh(work, force: true) }
+        #expect(await second.fetchesBegun(1, within: 10))
+        await first.release()
+        await old.value
+        #expect(store.status(of: work).reading == nil, "the old read's answer is not the new account's")
+        let third = Task { await store.refresh(work, force: true) }
+        #expect(await !second.fetchesBegun(2), "the new read is still the one under way")
+        await second.release()
+        await new.value
+        await third.value
+        #expect(store.status(of: work).reading != nil)
+    }
+
     /// Someone whose every login is in a folder of its own still has a ring to look at.
     @Test func aToolWithOnlyOtherLoginsDrawsTheirs() async throws {
         try await withStore("only", own: nil) { store, _, _, _ in
@@ -378,6 +533,23 @@ import Testing
         }
     }
 
+    /// While the status line reports, a turn's end reads nothing: what a hook asks for unasked by the user is held to
+    /// the endpoint's own spacing, as the timer is.
+    @Test func aHookLeavesTheEndpointToTheStatusLine() async throws {
+        try await withStore("spacing") { store, _, other, _ in
+            store.setAccounts([work])
+            await store.refresh(work, force: true)
+            var line = StatuslineFirst.statusline(receivedAt: Date())
+            line.account = work.id
+            store.statuslineReceived(line)
+            let reads = await other.reads
+            await store.refresh(work, force: true)
+            #expect(await other.reads == reads)
+            await store.refresh(work, force: true, interactive: true)
+            #expect(await other.reads == reads + 1, "a Refresh still goes to the endpoint")
+        }
+    }
+
     @Test func aLimitHitUnderAnotherLoginIsNotTheToolsOwn() {
         var tracker = SessionTracker()
         var hit = Hook.Message(event: "StopFailure", needsInput: false, sessionID: "a1", failure: "rate_limit")
@@ -403,6 +575,15 @@ import Testing
         #expect(toMain.map(\.text) == ["Claude main login has 80% of its weekly left."])
         #expect(advice(own: [Self.session(0.95)], work: [Self.session(0.92)]).isEmpty, "no room, nothing to say")
         #expect(advice(own: [Self.session(0.3)], work: [Self.session(0.1)]).isEmpty, "and nothing while neither is short")
+    }
+
+    /// A gateway's status line gives the spend limit no period, and a login that has used it up has no room.
+    @Test func aSpentSpendLimitIsNoRoom() {
+        let spent = LimitWindow(id: "spend_limit", label: .key("Spend limit"), usedFraction: 1, resetsAt: nil)
+        let said = advice(own: [Self.session(0.95)], work: [Self.session(0.1), Self.weekly(0.4), spent])
+        #expect(!said.contains { $0.id.hasPrefix("account/") })
+        let capped = advice(own: [Self.session(0.95)], work: [Self.session(0.1), Self.weekly(0.4), Self.extra])
+        #expect(capped.contains { $0.id.hasPrefix("account/") }, "extra usage is beside the limits, not one of them")
     }
 
     /// Opus used up at work and Sonnet free at home is not a model anyone can switch to.
