@@ -595,8 +595,9 @@ actor CursorProvider: UsageProvider {
             if cost == 0, let text = object["usageBasedCosts"] as? String {
                 cost = JSON.money(text) ?? 0
             }
-            // A call that states neither still says what it was charged.
-            if cost == 0, let charged = JSON.number(object["chargedCents"]), charged.isFinite, charged > 0 { cost = charged / 100 }
+            // The charge stands in only for a price that is not there: a call priced at nothing, or included, cost nothing.
+            let priced = JSON.number(usage?["totalCents"])?.isFinite == true || (object["usageBasedCosts"] as? String)?.isEmpty == false
+            if !priced, let charged = JSON.number(object["chargedCents"]), charged.isFinite, charged > 0 { cost = charged / 100 }
             return UsageEvent(timestamp: timestamp, model: object["model"] as? String, tokens: tokens, costUSD: cost)
         }
         // A list with rows in it that yielded no events is a renamed per-event field (the likelier drift, since

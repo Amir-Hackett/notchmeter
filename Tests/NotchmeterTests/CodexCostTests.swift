@@ -416,9 +416,32 @@ import Testing
     @Test func aForkedSessionsEventsAreMatchedToItsParentAndToNoOther() async throws {
         let opening = [turnContext(model: "gpt-5.3-codex"), event(total: 1100, input: 1000, output: 100)]
         let parent = [meta("t1")] + opening
-        let fork = [meta("t2", forkedFrom: "t1")] + opening + [event(total: 3300, input: 2000, output: 200)]
+        let fork = [meta("t2", forkedFrom: "t1", at: "2026-09-01T14:30:00.000Z")] + opening + [event(total: 3300, input: 2000, output: 200, at: "2026-09-01T14:31:00.000Z")]
         #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", parent), ("sessions", "2026-09-01T14-30-00-t2", fork)]) == [3300, 3300])
         #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", parent), ("sessions", "2026-09-01T14-30-00-t3", [meta("t3")] + opening)]) == [2200, 2200])
+    }
+
+    /// Two sessions that part ways can each take a turn of the same size, which brings both to the same running
+    /// total. Only the turns a fork was made with are copies: a turn either side takes after that is its own.
+    @Test func turnsTakenAfterAForkAreEachCounted() async throws {
+        func opening(_ at: String) -> [String] { [turnContext(model: "gpt-5.3-codex"), event(total: 1100, input: 1000, output: 100, at: at)] }
+        func next(_ at: String) -> String { event(total: 2200, input: 1000, output: 100, at: at) }
+        let forked = "2026-09-01T14:20:00.000Z"
+        let parent = [meta("t1")] + opening("2026-09-01T14:00:00.000Z")
+        let one = [meta("t2", forkedFrom: "t1", at: forked)] + opening(forked) + [next("2026-09-01T14:21:00.000Z")]
+        let two = [meta("t3", forkedFrom: "t1", at: forked)] + opening(forked) + [next("2026-09-01T14:22:00.000Z")]
+        let files = [("sessions", "2026-09-01T14-00-00-t1", parent), ("sessions", "2026-09-01T14-20-00-t2", one), ("sessions", "2026-09-01T14-20-01-t3", two)]
+        #expect(try await scanned(files) == [3300, 3300])
+        // The parent goes on after the fork, and its next turn is the size of the fork's.
+        let carriedOn = parent + [next("2026-09-01T14:25:00.000Z")]
+        #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", carriedOn), files[1]]) == [3300, 3300])
+        // A fork of the fork opens with both turns.
+        let third = [meta("t4", forkedFrom: "t2", at: "2026-09-01T14:30:00.000Z")] + opening("2026-09-01T14:30:00.000Z")
+            + [next("2026-09-01T14:30:00.000Z"), event(total: 5500, input: 3000, output: 300, at: "2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([files[0], files[1], ("sessions", "2026-09-01T14-30-00-t4", third)]) == [5500, 5500])
+        // With the parent gone, what its forks both open with is still counted once.
+        let other = [meta("t3", forkedFrom: "t1", at: forked)] + opening(forked) + [event(total: 4400, input: 3000, output: 300, at: "2026-09-01T14:22:00.000Z")]
+        #expect(try await scanned([files[1], ("sessions", "2026-09-01T14-20-01-t3", other)]) == [5500, 5500])
     }
 
     /// The history keeps the larger figure for a day, because a smaller one is normally a deleted rollout. A day
@@ -456,7 +479,7 @@ import Testing
     }
 
     /// The rule under the test above, on its own: a lower recomputed day replaces the line on file only when it still
-    /// counts all of that line's tokens, in every bucket and for every model.
+    /// counts all of that line's tokens, in every bucket and for every model, and was priced under another table.
     @Test func aLowerDayReplacesTheLineOnFileOnlyWhenNothingIsMissing() {
         func day(_ cost: Double, input: Int, models: [String: Int], sources: Set<PriceSource>) -> CostHistory.Record {
             CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: [:], byProject: [:], byModelTokens: models, priceSources: sources)
@@ -470,11 +493,35 @@ import Testing
         // As many tokens, on another model: the guessed rollout was deleted and a cheaper one written since.
         #expect(!guessed.isRepriced(by: day(0.03, input: 300_000, models: ["gpt-6-luna": 300_000], sources: [built])))
         // A line priced at a published row that was the wrong one is corrected too, on the same terms.
-        let exact = day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])
+        let older = PriceSource.builtIn("2026-08-01"), listed = PriceSource.catalog("2026-08-15")
+        let exact = day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [older])
         #expect(!exact.isRepriced(by: day(0.1, input: 150_000, models: ["gpt-6.2-sol": 150_000], sources: [built])))
         #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])))
+        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [older, listed])))
+        // An older build that knew the new table but kept the larger figure left both names on the line.
+        #expect(day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [older, listed])
+            .isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [listed])))
+        // Under one table the same turns cost the same, so these are others: a fast turn went, more standard ones came.
+        #expect(!exact.isRepriced(by: day(0.1, input: 220_000, models: ["gpt-6.2-sol": 220_000], sources: [older])))
+        // A table that is no longer there to read leaves a guess, and a guess corrects nothing.
+        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [.family])))
         // A higher figure is not this rule's business; the ordinary larger-wins rule takes it.
         #expect(!guessed.isRepriced(by: day(0.5, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
+        // A model with a price on file that has none now is a price lost, not one corrected.
+        var both = exact, lost = day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])
+        both.byModel = ["gpt-6.2-sol": 0.4]
+        #expect(!both.isRepriced(by: lost))
+        lost.byModel = ["gpt-6.2-sol": 0.1]
+        #expect(both.isRepriced(by: lost))
+    }
+
+    /// A vendor's own dollars name no table, so nothing here can call them wrong. A day of Cursor calls can state a
+    /// cost and no tokens, and another account's day, or a page cut short, would pass for the whole of it.
+    @Test func aDayInTheVendorsOwnDollarsIsNeverLowered() {
+        let costOnly = CostHistory.Record(cost: 5, tokens: TokenBreakdown(), byModel: ["m": 5], byProject: [:])
+        #expect(!costOnly.isRepriced(by: CostHistory.Record(cost: 1, tokens: TokenBreakdown(), byModel: ["m": 1], byProject: [:])))
+        let mixed = CostHistory.Record(cost: 5, tokens: TokenBreakdown(input: 100), byModel: ["m": 5], byProject: [:], byModelTokens: ["m": 100])
+        #expect(!mixed.isRepriced(by: CostHistory.Record(cost: 1, tokens: TokenBreakdown(input: 100), byModel: ["m": 1], byProject: [:], byModelTokens: ["m": 100])))
     }
 
     /// A session resumed for weeks keeps one rollout whose file is recent while most of its turns are older than

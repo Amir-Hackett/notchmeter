@@ -2088,7 +2088,6 @@ enum Probe {
             if verbose { emit("\(account.tool.displayName) \(name): \(describe(status))") }
         }
         if verbose { emit("Cost: pricing what each tool has written on this Mac…") }
-        let claude = readings.first { $0.tool == .claude }
         let engine = CostEngine()
         let cost = await Self.cost(engine: engine, statuses: statuses)
         let now = Date()

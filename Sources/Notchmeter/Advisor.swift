@@ -475,8 +475,9 @@ enum Advisor {
     }
 
     /// Today's cache writes moved to the 5-minute tier against the 30-day norm: more re-caching, more quota per turn.
+    /// Claude's writes alone: another tool's have no 1-hour tier and would read as a shift.
     static func cacheShift(_ cost: CostSummary?) -> Advice? {
-        guard let cost, let shift = CacheTTL.shift(today: cost.totals(.today).tokens, norm: cost.totals(.last30Days).tokens) else { return nil }
+        guard let cost = cost?.claudeOnly, let shift = CacheTTL.shift(today: cost.totals(.today).tokens, norm: cost.totals(.last30Days).tokens) else { return nil }
         return Advice(id: "cache-ttl", tool: .claude, priority: .warn, symbol: "clock.badge.exclamationmark",
                       text: L("Cache writes today are %1$ld%% 1-hour against a 30-day norm of %2$ld%%: the 5-minute tier re-caches more often and costs more quota per turn.",
                               percent(shift.today), percent(shift.norm)))

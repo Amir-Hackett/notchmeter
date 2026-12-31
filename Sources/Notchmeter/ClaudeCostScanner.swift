@@ -199,6 +199,19 @@ struct CostSummary: Equatable, Sendable {
         providers.first { $0.tool == tool }
     }
 
+    /// Claude's own part of a summary `adding` folded other tools into, for whatever speaks of Claude alone. A summary
+    /// that names no tool is Claude's scan as it came; nil when the tools it names do not include Claude.
+    var claudeOnly: CostSummary? {
+        guard !providers.isEmpty else { return self }
+        guard let claude = provider(.claude) else { return nil }
+        guard providers.count > 1 else { return self }
+        return CostSummary(
+            today: claude.totals(.today).cost, yesterday: claude.totals(.yesterday).cost, last30Days: claude.daily.reduce(0) { $0 + $1.cost },
+            daily: claude.daily, daily90: claude.daily90, lastHour: claude.lastHour ?? 0, typicalHourly: claude.typicalHourly ?? 0,
+            burnMultiple: claude.burnMultiple, unpricedModels: claude.unpricedModels, scannedAt: claude.scannedAt, ranges: claude.ranges,
+            week: week, block: block, firstUse: firstUse, sinceFirstUse: sinceFirstUse, sessionMetering: sessionMetering, providers: [claude])
+    }
+
     /// The same summary with other tools' spend folded in: every top figure becomes the total across the
     /// providers, and each provider keeps its own ranges, series, source and freshness. The Claude-window
     /// figures (the week, the block, the metering, since first use) stay Claude's, because that is what they are.
@@ -807,15 +820,28 @@ struct CostHistory: Sendable {
 
         /// True when `fresh`, the same day recomputed from what is on disk now, replaces this line on file although
         /// it costs less. A smaller total is otherwise a deleted transcript and never lowers the history. This is
-        /// the one case that is not: `fresh` counts every token this line did, bucket by bucket and model by model,
-        /// so nothing was deleted and the lower figure is the same turns at a corrected price. Rates are dated, so a
-        /// later price cut is not a correction and never reaches this. `fresh` is then taken whole, its sources
-        /// with it. Until 1.0 only a line priced at a family guess was replaced, which left the days Opus 5.6 was
-        /// first priced at Opus 5's row at that higher figure for good. The models are checked as well as the buckets because a day can lose a transcript and then
-        /// gain more tokens than it lost on a cheaper model, which the buckets alone would read as a re-price.
+        /// the one case that is not: the same turns, at a corrected price. Two things have to show it.
+        ///
+        /// Nothing is missing: `fresh` counts every token this line did, bucket by bucket and model by model, and
+        /// prices every model this line priced. The models are checked as well as the buckets because a day can lose
+        /// a transcript and then gain more tokens than it lost on a cheaper model.
+        ///
+        /// And the price moved: the two were priced under different tables, or this line at a family guess. Under
+        /// one table the same turns cost the same, so a lower figure there is other turns, whatever the tokens say (a
+        /// fast turn deleted, more standard ones written since). A guess never corrects a published row. A line that
+        /// names no table holds the vendor's own dollars (Cursor's), or an older build wrote it, and is never lowered.
+        ///
+        /// Rates are dated, so a later price cut is not a correction and never reaches this. `fresh` is then taken
+        /// whole, its sources with it. Until 1.0 only a line priced at a family guess was replaced, which left the
+        /// days Opus 5.6 was first priced at Opus 5's row at that higher figure for good.
         func isRepriced(by fresh: Record) -> Bool {
-            fresh.cost < cost - 0.0005 && fresh.tokens.covers(tokens)
+            let guessed = priceSources.contains(.family)
+            return fresh.cost < cost - 0.0005
+                && !priceSources.isEmpty && !fresh.priceSources.isEmpty
+                && (guessed || (priceSources != fresh.priceSources && !fresh.priceSources.contains(.family)))
+                && fresh.tokens.covers(tokens)
                 && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
+                && byModel.allSatisfy { $0.value <= 0 || (fresh.byModel[$0.key] ?? 0) > 0 }
         }
 
         mutating func add(_ other: Record) {

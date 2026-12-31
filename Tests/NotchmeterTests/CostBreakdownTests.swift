@@ -325,6 +325,18 @@ import Testing
                                ranges: [.today: RangeTotals(cost: 1, tokens: today), .last30Days: RangeTotals(cost: 30, tokens: norm)])
         #expect(Advisor.cacheShift(cost)?.text == "Cache writes today are 18% 1-hour against a 30-day norm of 82%: the 5-minute tier re-caches more often and costs more quota per turn.")
         #expect(Advisor.cacheShift(nil) == nil)
+        // The advice is about Claude's writes. Another tool's go to the 5-minute bucket and are no shift of Claude's.
+        func spend(_ tool: ToolID, _ source: CostSource, today: TokenBreakdown, month: TokenBreakdown) -> ProviderCost {
+            ProviderCost(tool: tool, source: source, ranges: [.today: RangeTotals(cost: 1, tokens: today), .last30Days: RangeTotals(cost: 30, tokens: month)],
+                         daily: [], scannedAt: Date())
+        }
+        let steady = TokenBreakdown(cacheWrite1h: 100_000), codexWrites = TokenBreakdown(cacheWrite5m: 1_000_000)
+        let codex = spend(.codex, .localSessions, today: codexWrites, month: codexWrites)
+        let unchanged = CostSummary.empty.with(providers: [spend(.claude, .localTranscripts, today: steady, month: TokenBreakdown(cacheWrite1h: 1_000_000))])
+        #expect(CacheTTL.shift(today: unchanged.adding([codex]).totals(.today).tokens, norm: unchanged.adding([codex]).totals(.last30Days).tokens) != nil)
+        #expect(Advisor.cacheShift(unchanged.adding([codex])) == nil)
+        #expect(Advisor.cacheShift(CostSummary.empty.with(providers: [spend(.claude, .localTranscripts, today: today, month: norm)]).adding([codex])) != nil)
+        #expect(Advisor.cacheShift(CostSummary.empty.with(providers: []).adding([codex])) == nil)
         // The fixture flips the mix: three 1-hour lines yesterday, three 5-minute lines today.
         let now = DateParsing.iso8601("2026-09-01T15:00:00Z")!
         var utc = Calendar(identifier: .gregorian)

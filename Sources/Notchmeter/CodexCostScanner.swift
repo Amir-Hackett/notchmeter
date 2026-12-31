@@ -30,8 +30,8 @@ struct CodexUsage: Equatable, Sendable {
 }
 
 /// Prices what Codex has already written to disk. Codex records each turn's token usage in its session rollouts
-/// under `$CODEX_HOME/sessions`, and under `archived_sessions` once a session is archived: a `token_usage_record` line per response (codex-rs `TokenUsageRecord`), and on
-/// older builds a `token_count` event carrying `TokenUsageInfo`, whose `last_token_usage` is the turn just
+/// under `$CODEX_HOME/sessions`, and under `archived_sessions` once a session is archived: a `token_usage_record`
+/// line per response (codex-rs `TokenUsageRecord`), and on older builds a `token_count` event carrying `TokenUsageInfo`, whose `last_token_usage` is the turn just
 /// finished. The model comes from the `turn_context` line that opened the turn and the folder from its `cwd`.
 /// The rules and their sources are written down in docs/accuracy.md.
 ///
@@ -49,15 +49,13 @@ actor CodexCostScanner {
         let unpriced: Set<String>
         /// Turns whose rollout never named a model, which cannot be priced at all.
         let unmodelled: Int
-        let threadID: String?
-        let parentID: String?
-        /// Every turn the file names, and the ones among them an earlier file already held when this was digested.
-        let keys: [String]
+        let thread: Thread
+        /// The turns of `thread` an earlier file already held when this was digested.
         let repeated: Set<String>
 
         func withoutEntries() -> CachedFile {
             CachedFile(size: size, modified: modified, pricing: pricing, days: days, costByHour: costByHour, entries: nil,
-                       unpriced: unpriced, unmodelled: unmodelled, threadID: threadID, parentID: parentID, keys: keys, repeated: repeated)
+                       unpriced: unpriced, unmodelled: unmodelled, thread: thread, repeated: repeated)
         }
     }
 
@@ -92,7 +90,8 @@ actor CodexCostScanner {
         // A forked session's rollout opens with a copy of its parent's turns, so a turn is counted in the first file
         // that holds it. Files come oldest first, which puts the parent, and the day the turn really ran, ahead.
         var seen: Set<String> = []
-        var roots: [String: String] = [:]
+        var threads: [String: Thread] = [:]
+        var firstFork: [String: Thread] = [:]
         for url in Self.rolloutFiles(under: rolloutFolders, modifiedSince: cutoff) {
             let path = url.path
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
@@ -106,15 +105,18 @@ actor CodexCostScanner {
             }
             func parse() -> Rollout { (try? Data(contentsOf: url)).map { Self.parseRollout($0, projects: projects) } ?? Rollout() }
             var rollout = hit == nil ? parse() : nil
-            let keys = hit?.keys ?? rollout?.entries.compactMap(\.dedupeKey) ?? []
-            let threadID = hit == nil ? rollout?.threadID : hit?.threadID
-            let parentID = hit == nil ? rollout?.parentID : hit?.parentID
-            // Two unrelated sessions can report the same running total; only a session's own forks repeat it.
-            let family = parentID.map { roots[$0] ?? $0 } ?? threadID ?? path
-            if let threadID { roots[threadID] = family }
-            func scoped(_ key: String) -> String { key.hasPrefix(Self.eventPrefix) ? family + " " + key : key }
-            let repeated = Set(keys.filter { seen.contains(scoped($0)) })
-            seen.formUnion(keys.map(scoped))
+            let thread = hit?.thread ?? rollout?.thread ?? Thread()
+            // The same session in a second file repeats itself; a fork repeats what its parent held when it was made,
+            // or, with the parent gone or older than the window, what the first of its forks opened with.
+            var repeated = Set(thread.turns.map(\.key).filter { seen.contains($0) })
+            if let id = thread.id, let earlier = threads[id] {
+                repeated.formUnion(Set(thread.turns.map(\.key)).intersection(earlier.turns.map(\.key)))
+            } else if let parentID = thread.parentID, let source = threads[parentID] ?? firstFork[parentID] {
+                repeated.formUnion(thread.inherited(from: source))
+            }
+            seen.formUnion(thread.turns.map(\.key).filter { !$0.hasPrefix(Self.eventPrefix) })
+            if let id = thread.id { threads[id, default: thread].add(thread) }
+            if let parentID = thread.parentID, firstFork[parentID] == nil { firstFork[parentID] = thread }
             var cached: CachedFile
             if let hit, hit.repeated == repeated {
                 cached = hit
@@ -122,7 +124,7 @@ actor CodexCostScanner {
                 if rollout == nil { rollout = parse() }
                 let entries = Self.dedupe(rollout?.entries ?? []).filter { entry in entry.dedupeKey.map { !repeated.contains($0) } ?? true }
                 cached = Self.digest(entries, size: size, modified: modified, pricing: pricing, calendar: calendar,
-                                     threadID: threadID, parentID: parentID, keys: keys, repeated: repeated)
+                                     thread: thread, repeated: repeated)
                 cache[path] = cached
             }
             if !needsEntries, cached.entries != nil {
@@ -175,7 +177,7 @@ actor CodexCostScanner {
 
     /// A file's priced day records, hour buckets and unpriced models, held against its size and modification date.
     private static func digest(_ entries: [CodexUsage], size: Int, modified: Date, pricing: String, calendar: Calendar,
-                               threadID: String?, parentID: String?, keys: [String], repeated: Set<String>) -> CachedFile {
+                               thread: Thread, repeated: Set<String>) -> CachedFile {
         var days: [Date: CostHistory.Record] = [:]
         var costByHour: [Int: Double] = [:]
         var unpriced: Set<String> = []
@@ -198,7 +200,7 @@ actor CodexCostScanner {
         }
         return CachedFile(size: size, modified: modified, pricing: pricing, days: days, costByHour: costByHour,
                           entries: entries, unpriced: unpriced, unmodelled: unmodelled,
-                          threadID: threadID, parentID: parentID, keys: keys, repeated: repeated)
+                          thread: thread, repeated: repeated)
     }
 
     /// Tokens at OpenAI list price as of the turn, or at `OpenAIPricing.estimate`'s labelled guess for an id with no
@@ -236,10 +238,36 @@ actor CodexCostScanner {
         return files.sorted { ($0.lastPathComponent, $0.path) < ($1.lastPathComponent, $1.path) }
     }
 
-    /// One rollout as read: its turns, the thread it belongs to, and the thread that one was forked from, if any.
-    struct Rollout {
-        var threadID: String?
+    /// The session a rollout belongs to: its id, the session it was forked from and when, and the turns the file
+    /// names, in order.
+    struct Thread {
+        struct Turn {
+            let key: String
+            let at: Date
+        }
+        var id: String?
         var parentID: String?
+        var startedAt: Date?
+        var turns: [Turn] = []
+
+        mutating func add(_ other: Thread) {
+            let known = Set(turns.map(\.key))
+            turns += other.turns.filter { !known.contains($0.key) }
+        }
+
+        /// The turns this fork's file opens with that are `source`'s own, told by their running totals. Only the
+        /// opening run counts, and only turns `source` had taken when the fork was made: after that the two go on
+        /// apart, and a turn of the same size in each brings both to the same total.
+        func inherited(from source: Thread) -> [String] {
+            func events(_ turns: [Turn]) -> [Turn] { turns.filter { $0.key.hasPrefix(CodexCostScanner.eventPrefix) } }
+            let theirs = events(source.turns).filter { $0.at <= startedAt ?? .distantFuture }
+            return zip(events(turns), theirs).prefix { $0.key == $1.key }.map(\.0.key)
+        }
+    }
+
+    /// One rollout as read: its turns, and the session they belong to.
+    struct Rollout {
+        var thread = Thread()
         var entries: [CodexUsage] = []
     }
 
@@ -281,9 +309,10 @@ actor CodexCostScanner {
             switch type {
             case "turn_context", "session_meta":
                 // The first `session_meta` is the file's own; a fork can carry its parent's after it.
-                if type == "session_meta", rollout.threadID == nil {
-                    rollout.threadID = payload?["id"] as? String
-                    rollout.parentID = payload?["forked_from_id"] as? String
+                if type == "session_meta", rollout.thread.id == nil {
+                    rollout.thread.id = payload?["id"] as? String
+                    rollout.thread.parentID = payload?["forked_from_id"] as? String
+                    rollout.thread.startedAt = timestamp(object)
                 }
                 if let name = payload?["model"] as? String, !name.isEmpty { model = name }
                 if let cwd = payload?["cwd"] as? String, let name = projects.name(ofPath: cwd) { project = name }
@@ -291,7 +320,7 @@ actor CodexCostScanner {
             case "token_usage_record":
                 if records.isEmpty { eventsBeforeRecords = events.count }
                 guard let stamp = timestamp(object), let tokens = tokens(payload?["usage"]) else { continue }
-                if rollout.parentID != nil, let own = rollout.threadID, let thread = payload?["thread_id"] as? String, thread != own {
+                if rollout.thread.parentID != nil, let own = rollout.thread.id, let thread = payload?["thread_id"] as? String, thread != own {
                     copiedRecords = true
                     continue
                 }
@@ -313,6 +342,9 @@ actor CodexCostScanner {
         } else {
             let recorded = records.map(\.tokens)
             rollout.entries = (copiedRecords ? [] : events.prefix(eventsBeforeRecords).filter { !recorded.contains($0.tokens) }) + records
+        }
+        rollout.thread.turns = dedupe(rollout.entries).compactMap { entry in
+            entry.dedupeKey.flatMap { $0.isEmpty ? nil : Thread.Turn(key: $0, at: entry.timestamp) }
         }
         return rollout
     }
