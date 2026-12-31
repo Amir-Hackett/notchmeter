@@ -458,6 +458,11 @@ import Testing
         // With the parent gone, what its forks both open with is still counted once.
         let other = [meta("t3", forkedFrom: "t1", at: forked)] + opening(forked) + [event(total: 4400, input: 3000, output: 300, at: "2026-09-01T14:22:00.000Z")]
         #expect(try await scanned([files[1], ("sessions", "2026-09-01T14-20-01-t3", other)]) == [5500, 5500])
+        // And a turn the first fork had taken before the second was made is the first's own, though the second's next
+        // is the same size and so brings it to the same total.
+        let later = [meta("t3", forkedFrom: "t1", at: "2026-09-01T14:30:00.000Z")] + opening("2026-09-01T14:30:01.000Z") + [next("2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([files[1], ("sessions", "2026-09-01T14-30-00-t3", later)]) == [3300, 3300])
+        #expect(try await scanned([files[0], files[1], ("sessions", "2026-09-01T14-30-00-t3", later)]) == [3300, 3300])
     }
 
     /// The history keeps the larger figure for a day, because a smaller one is normally a deleted rollout. A day

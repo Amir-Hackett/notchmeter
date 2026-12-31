@@ -116,7 +116,7 @@ actor CodexCostScanner {
             }
             seen.formUnion(thread.turns.map(\.key).filter { !$0.hasPrefix(Self.eventPrefix) })
             if let id = thread.id { threads[id, default: thread].add(thread) }
-            if let parentID = thread.parentID, firstFork[parentID] == nil { firstFork[parentID] = thread }
+            if let parentID = thread.parentID, firstFork[parentID] == nil { firstFork[parentID] = thread.asForked }
             var cached: CachedFile
             if let hit, hit.repeated == repeated {
                 cached = hit
@@ -254,6 +254,15 @@ actor CodexCostScanner {
         mutating func add(_ other: Thread) {
             let known = Set(turns.map(\.key))
             turns += other.turns.filter { !known.contains($0.key) }
+        }
+
+        /// This fork as it was made, which is what stands in for a parent that is not there to be read. Codex stamps the
+        /// turns it copies with the time of the fork, and no turn of the fork's own is back within seconds of it.
+        var asForked: Thread {
+            guard let startedAt else { return self }
+            var thread = self
+            thread.turns = turns.filter { $0.at <= startedAt.addingTimeInterval(5) }
+            return thread
         }
 
         /// The turns this fork's file opens with that are `source`'s own, told by their running totals. Only the
