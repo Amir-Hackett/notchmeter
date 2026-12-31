@@ -43,11 +43,6 @@ struct OpenAIRates: Equatable, Sendable {
         total += Double(tokens.output) * output * (isLong ? Self.longOutputMultiplier : 1)
         return total / 1_000_000
     }
-
-    /// Names these rates on this model, for a day's record of what priced it (`CostHistory.Record.rates`).
-    func key(for model: String) -> String {
-        PricingCatalog.digest(["\(model)=\(input)/\(cachedInput)/\(output)/\(cacheWrite)/\(longContextThreshold ?? 0)"])
-    }
 }
 
 /// Prices as published on developers.openai.com/api/docs/pricing and on the per-model pages under

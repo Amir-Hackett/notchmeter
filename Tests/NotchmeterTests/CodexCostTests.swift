@@ -314,6 +314,21 @@ import Testing
         #expect(priced(jsonl).entries.map(\.tokens.total) == [1100, 4500])
     }
 
+    /// Only the first record's own event is that record's. A later response the size of an earlier turn is a turn of
+    /// its own, and the earlier one still tells which of a fork's turns are copies.
+    @Test func aLaterRecordTheSizeOfAnEarlierEventIsAnotherTurn() async throws {
+        let first = event(total: 1100, input: 1000, output: 100), second = event(total: 3300, input: 2000, output: 200)
+        let begun = [meta("t1"), turnContext(model: "gpt-5.3-codex"), first, second]
+        let later = record("resp_a", input: 1000, cached: 0, output: 100, at: "2026-09-01T14:40:00.000Z")
+        #expect(priced((begun + [later]).joined(separator: "\n")).entries.map(\.tokens.total) == [1100, 2200, 1100])
+        // The record's own event, said twice, is still that record's.
+        let own = event(total: 4400, input: 1000, output: 100, at: "2026-09-01T14:39:59.000Z")
+        #expect(priced((begun + [own, own, later]).joined(separator: "\n")).entries.map(\.tokens.total) == [1100, 2200, 1100])
+        let fork = [meta("t2", forkedFrom: "t1", at: "2026-09-01T14:30:00.000Z"), turnContext(model: "gpt-5.3-codex"), first, second,
+                    event(total: 6600, input: 3000, output: 300, at: "2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", begun + [later]), ("sessions", "2026-09-01T14-30-00-t2", fork)]) == [7700, 7700])
+    }
+
     /// Newer records name the model of their own request, which is not always the turn's.
     @Test func aRecordsOwnModelWinsOverTheTurns() {
         let named = record("resp_a", input: 4000, cached: 0, output: 500).replacingOccurrences(of: #""response_id""#, with: #""model":"gpt-5.6-luna","response_id""#)
@@ -516,20 +531,44 @@ import Testing
         #expect(both.isRepriced(by: lost))
     }
 
-    /// A table can be corrected and keep its name, as an override does, so a line that knows its rates goes by them.
-    @Test func aRateCorrectedUnderTheSameNameReachesASavedDay() {
-        func day(_ cost: Double, input: Int, rates: Set<String>, source: PriceSource = .overrides) -> CostHistory.Record {
-            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: ["m": cost], byProject: [:], byModelTokens: ["m": input],
-                               priceSources: [source], rates: rates)
+    /// A line that knows its turns goes by them alone. The same turns at a lower figure are a corrected price, whatever
+    /// the tables are called; a turn gone is a deleted transcript, however much has been written since.
+    @Test func aSealedDayIsLoweredOnlyWhileEveryTurnItCountedIsThere() {
+        let noon = now
+        func day(_ cost: Double, _ turns: [(minute: Double, input: Int, speed: String?)], sources: Set<PriceSource> = [.overrides]) -> CostHistory.Record {
+            var record = CostHistory.Record(cost: cost, tokens: TokenBreakdown(), byModel: ["m": cost], byProject: [:], priceSources: sources)
+            for turn in turns {
+                record.tokens.input += turn.input
+                record.byModelTokens["m", default: 0] += turn.input
+                record.turns.add(at: noon.addingTimeInterval(turn.minute * 60), TokenBreakdown(input: turn.input), ["m", turn.speed])
+            }
+            return record
         }
-        let four = OpenAIRates(input: 4, output: 20).key(for: "m"), two = OpenAIRates(input: 2, output: 20).key(for: "m")
-        #expect(four != two && four != OpenAIRates(input: 4, output: 20).key(for: "n"))
-        let saved = day(4, input: 1_000_000, rates: [four])
-        #expect(saved.isRepriced(by: day(2, input: 1_000_000, rates: [two])))
-        #expect(!saved.isRepriced(by: day(2, input: 900_000, rates: [two])))
-        // The same rates, or fewer of them, are the same prices: a lower figure is other turns, under any name.
-        #expect(!day(4, input: 1_000_000, rates: [four, two]).isRepriced(by: day(2, input: 1_100_000, rates: [two])))
-        #expect(!saved.isRepriced(by: day(2, input: 1_100_000, rates: [four], source: .catalog("2026-08-15"))))
+        func sealed(_ record: CostHistory.Record) -> CostHistory.Record {
+            var line = record
+            line.seal = record.turns.seal
+            line.turns = CostHistory.Turns()
+            return line
+        }
+        let standard = (minute: 0.0, input: 1_000_000, speed: String?.none), fast = (minute: 1.0, input: 1_000_000, speed: Optional("fast"))
+        let saved = sealed(day(15, [standard, fast]))
+        // One price for both speeds, under the table's old name; and turns taken since the line was written.
+        #expect(saved.isRepriced(by: day(10, [standard, fast])))
+        #expect(saved.isRepriced(by: day(11, [standard, fast, (minute: 5, input: 100_000, speed: nil)])))
+        // The fast turn was deleted, and more standard ones than it held have come, under this table or a new one.
+        #expect(!saved.isRepriced(by: day(12, [standard, (minute: 5, input: 1_400_000, speed: nil)])))
+        #expect(!saved.isRepriced(by: day(12, [standard, (minute: 5, input: 1_400_000, speed: nil)], sources: [.catalog("2026-08-15")])))
+        // The same moment and tokens at the other speed is another turn, and so is one of another size.
+        #expect(!saved.isRepriced(by: day(10, [standard, (minute: 1, input: 1_000_000, speed: nil)])))
+        #expect(!saved.isRepriced(by: day(10, [standard, (minute: 1, input: 1_000_001, speed: "fast")])))
+        // A guess corrects nothing, and a model with no price left is a price lost.
+        #expect(!saved.isRepriced(by: day(10, [standard, fast], sources: [.family])))
+        var unpriced = day(0, [standard, fast])
+        unpriced.byModel = [:]
+        #expect(!saved.isRepriced(by: unpriced))
+        // Turns that share a millisecond are both counted, in either order.
+        #expect(day(1, [standard, standard]).turns.seal != day(1, [standard]).turns.seal)
+        #expect(day(1, [fast, standard]).turns == day(1, [standard, fast]).turns)
     }
 
     /// A vendor's own dollars name no table, so nothing here can call them wrong. A day of Cursor calls can state a

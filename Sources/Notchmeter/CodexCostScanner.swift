@@ -185,7 +185,8 @@ actor CodexCostScanner {
         for entry in entries {
             let day = calendar.startOfDay(for: entry.timestamp)
             var record = days[day] ?? CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])
-            let cost = price(entry, unpriced: &unpriced, sources: &record.priceSources, rates: &record.rates)
+            let cost = price(entry, unpriced: &unpriced, sources: &record.priceSources)
+            record.turns.add(at: entry.timestamp, entry.tokens, [entry.provider, entry.model])
             if entry.model == nil { unmodelled += 1 }
             record.cost += cost
             record.tokens += entry.tokens
@@ -207,17 +208,15 @@ actor CodexCostScanner {
     /// published row. A turn with no model id at all contributes nothing, and so does an unlisted id on a rollout
     /// whose provider is not OpenAI (a local model, say), which is named on the card as it always was.
     static func price(_ entry: CodexUsage, unpriced: inout Set<String>) -> Double {
-        var sources: Set<PriceSource> = [], rates: Set<String> = []
-        return price(entry, unpriced: &unpriced, sources: &sources, rates: &rates)
+        var sources: Set<PriceSource> = []
+        return price(entry, unpriced: &unpriced, sources: &sources)
     }
 
-    /// The same, recording where the list price came from in `sources` and the price in `rates`; an unpriced turn
-    /// names neither.
-    static func price(_ entry: CodexUsage, unpriced: inout Set<String>, sources: inout Set<PriceSource>, rates: inout Set<String>) -> Double {
+    /// The same, recording where the list price came from in `sources`; an unpriced turn names none.
+    static func price(_ entry: CodexUsage, unpriced: inout Set<String>, sources: inout Set<PriceSource>) -> Double {
         let lookup = entry.isOpenAI ? OpenAIPricing.estimate : OpenAIPricing.resolve
         if let model = entry.model, let priced = lookup(model, entry.timestamp) {
             sources.insert(priced.source)
-            rates.insert(priced.rates.key(for: model))
             return priced.rates.cost(entry.tokens)
         }
         if let model = entry.model, !model.isEmpty { unpriced.insert(model) }
@@ -280,8 +279,8 @@ actor CodexCostScanner {
 
     /// One rollout. `token_usage_record` lines are the record of a turn; once a file has any, the `token_count`
     /// events beside them describe those same turns and are left alone. A session an older Codex began and a newer
-    /// one went on with has events alone for its first turns, so events ahead of the first record are kept unless a
-    /// record states the same usage.
+    /// one went on with has events alone for its first turns, so events ahead of the first record are kept. The last of
+    /// them can be that record's own, written just before it, and is left out when the two state the same usage.
     ///
     /// A forked session's file repeats its parent's records under the parent's `thread_id`, stamped with the time of
     /// the fork. They are left out here rather than matched, since the parent may be older than the scan's window.
@@ -342,8 +341,9 @@ actor CodexCostScanner {
         if records.isEmpty, !copiedRecords {
             rollout.entries = events
         } else {
-            let recorded = records.map(\.tokens)
-            rollout.entries = (copiedRecords ? [] : events.prefix(eventsBeforeRecords).filter { !recorded.contains($0.tokens) }) + records
+            var earlier = copiedRecords ? [] : dedupe(Array(events.prefix(eventsBeforeRecords)))
+            if let own = earlier.last, own.tokens == records.first?.tokens { earlier.removeLast() }
+            rollout.entries = earlier + records
         }
         rollout.thread.turns = dedupe(rollout.entries).compactMap { entry in
             entry.dedupeKey.flatMap { $0.isEmpty ? nil : Thread.Turn(key: $0, at: entry.timestamp) }

@@ -2,6 +2,26 @@
 
 Every released version of Notchmeter, newest first. From 0.7.0 each section is that version's release notes, the same text the update alert and the GitHub release carry, copied from [`docs/release-notes/`](docs/release-notes); write a new version's notes there first and add them here. Earlier versions had no notes file, so each has one line taken from the commits its tag points at, and the GitHub release page has the rest.
 
+## [0.9.42](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.42) — 2026-12-31
+
+### Costs
+
+- **Claude Opus 5.6 and Sonnet 5.6 have their own prices.** They were priced as Opus 5 and Sonnet 5, which put Opus 5.6 a quarter too high on input and output, and both models too high on cache reads.
+- **Days already saved at a wrong price correct themselves.** The first time this version reads your transcripts, each day since December 21 that used those models and is still on disk takes the right figure. Your cost for those days goes down, and your token counts stay the same.
+- **Codex tokens are counted once.** Tokens written to the prompt cache were counted twice, a forked session counted its parent's turns again, and some older Codex versions wrote a turn down more than once. Archived sessions are now counted too.
+- **OpenCode's current sessions are read.** OpenCode 2.7 writes its messages in a new place, where Notchmeter found no usage.
+- **A Cursor request that states only what it was charged is no longer shown as free.**
+- **A report for Claude alone holds Claude's spend alone.** `notchmeter claude`, the local API and the MCP server included every tool's spend in it.
+
+### Two logins of one tool
+
+- **A second login of Claude Code or Codex is shown beside the first.** Keep it in a folder of its own (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and Notchmeter finds it, or add it under *Other logins* on the assistant's page in Settings. Each login has its own windows, name and switch. This was tested with two logins of one account, and not yet with two different accounts.
+
+### Worth knowing
+
+- **Codex days saved before this version keep the figure they had, even one that was too high.** A smaller count looks the same as a deleted session, so Notchmeter leaves the day alone.
+- **Notchmeter asks for a star on GitHub once.** It is one line at the foot of the open panel, at least a day after you first answer something from the notch. It never appears while your screen is shared, and it does not come back.
+
 ## [0.9.41](https://github.com/Amir-Hackett/notchmeter/releases/tag/v0.9.41) — 2026-12-22
 
 ### Cursor

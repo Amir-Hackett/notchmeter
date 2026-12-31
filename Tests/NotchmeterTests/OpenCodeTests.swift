@@ -110,9 +110,7 @@ private func utc(_ text: String) -> Date { DateParsing.iso8601(text)! }
         // lines as it does for Claude Code's; with no catalog applied that is this build's own table.
         #expect(anthropic.source == .builtIn(ModelPricing.snapshotDate))
         let openai = OpenCodePricing.price(turn(at: date, provider: "openai", model: "gpt-5.3-codex", input: 1_000_000, cost: 0))
-        let rate = OpenAIPricing.table["gpt-5.3-codex"]?.key(for: "gpt-5.3-codex")
-        #expect(rate != nil)
-        #expect(openai == .init(cost: 1.75, basis: .openAIList, source: .builtIn(OpenAIPricing.snapshotDate), rate: rate))
+        #expect(openai == .init(cost: 1.75, basis: .openAIList, source: .builtIn(OpenAIPricing.snapshotDate)))
     }
 
     @Test func zenRecordsItsOwnPriceEvenAtZero() {
@@ -583,6 +581,28 @@ private func utc(_ text: String) -> Date { DateParsing.iso8601(text)! }
 
 /// OpenCode on the Cost card: the digest the scanner folds into days, hours and the unpriced list.
 @Suite struct OpenCodeCost {
+    /// A day can mix turns at a list price with turns that carry their own dollars. A corrected list price lowers the
+    /// day only while every one of its turns is still there: OpenCode's own $100 is gone here, and a cheaper turn of
+    /// the same size on the same model has come since.
+    @Test func aCorrectedListPriceDoesNotLoseADeletedTurnsOwnDollars() throws {
+        let noon = utc("2026-09-26T12:00:00Z")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        func day(_ turns: [OpenCodeUsage]) throws -> CostHistory.Record {
+            try #require(OpenCodeCostScanner.digest(turns, now: noon.addingTimeInterval(3600), calendar: calendar).days.values.first)
+        }
+        let listed = turn("a", at: noon, provider: "openai", model: "gpt-5.3-codex", input: 1_000_000, cost: 0)
+        let recorded = turn("b", at: noon.addingTimeInterval(60), provider: "openrouter", model: "gpt-5.3-codex", input: 1000, cost: 100)
+        let later = turn("c", at: noon.addingTimeInterval(600), provider: "openrouter", model: "gpt-5.3-codex", input: 1000, cost: 1)
+        var saved = try day([listed, recorded])
+        saved.seal = saved.turns.seal
+        // The figure on file was taken at a list price $2 too high.
+        saved.cost += 2
+        #expect(saved.isRepriced(by: try day([listed, recorded])))
+        #expect(saved.isRepriced(by: try day([listed, recorded, turn("d", at: noon.addingTimeInterval(900), provider: "openai", model: "gpt-5.3-codex", input: 1000, cost: 0)])))
+        #expect(!saved.isRepriced(by: try day([listed, later])))
+    }
+
     @Test func turnsFoldIntoDaysModelsProjectsAndTheHour() throws {
         let now = utc("2026-09-30T12:00:00Z")
         var calendar = Calendar(identifier: .gregorian)

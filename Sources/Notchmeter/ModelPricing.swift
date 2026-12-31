@@ -56,11 +56,6 @@ struct ModelRates: Equatable, Sendable, Codable {
             + Double(tokens.cacheWrite1h) * cacheWrite1h
             + Double(tokens.cacheRead) * cacheRead) / 1_000_000
     }
-
-    /// Names these rates on this model, for a day's record of what priced it (`CostHistory.Record.rates`).
-    func key(for model: String) -> String {
-        PricingCatalog.digest(["\(model)=\(input)/\(output)/\(cacheWrite5m)/\(cacheWrite1h)/\(cacheRead)"])
-    }
 }
 
 /// Where the rate a line was priced at came from. The cases are in the order a lookup tries them, which is the

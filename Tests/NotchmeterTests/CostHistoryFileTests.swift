@@ -68,30 +68,67 @@ import Testing
         #expect(CostHistory.parse(dated, tool: .claude, calendar: Self.utc).values.first?.priceSources == [built, .family])
     }
 
-    /// The case that goes through every layer: a day of transcripts priced at an override, the override corrected
-    /// under the same name, and the file. A day saved without rates goes by its tables' names, as it did.
-    @Test func aCorrectedOverrideLowersTheSavedDayAndTheFileKeepsItsRates() async throws {
-        let dir = try Self.directory("history-rates")
+    /// Through every layer: a day of transcripts priced at an override, the override corrected under the same name,
+    /// and the file. A transcript deleted before the next correction keeps the day at the figure it had.
+    @Test func aCorrectedOverrideLowersTheSavedDayWhileItsTurnsAreStillThere() async throws {
+        let dir = try Self.directory("history-seal")
         defer { try? FileManager.default.removeItem(at: dir); ModelPricing.overrides = [:] }
         let projects = dir.appendingPathComponent("projects/-Users-x-app")
         try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
         let now = DateParsing.iso8601("2026-09-20T15:00:00Z")!
         let day = Self.utc.startOfDay(for: now)
-        try Data(#"{"type":"assistant","timestamp":"2026-09-20T10:00:00.000Z","requestId":"r","message":{"id":"m","model":"claude-opus-5","usage":{"input_tokens":1000000,"output_tokens":1}}}"#.utf8)
-            .write(to: projects.appendingPathComponent("s.jsonl"))
-        let history = CostHistory(url: dir.appendingPathComponent("daily.jsonl"), tool: .claude)
-        let scanner = ClaudeCostScanner(roots: [dir.appendingPathComponent("projects")], cacheURL: nil, history: history)
+        func write(_ name: String, at time: String, input: Int) throws {
+            try Data(#"{"type":"assistant","timestamp":"2026-09-20T\#(time):00.000Z","requestId":"\#(name)","message":{"id":"\#(name)","model":"claude-opus-5","usage":{"input_tokens":\#(input),"output_tokens":1}}}"#.utf8)
+                .write(to: projects.appendingPathComponent("\(name).jsonl"))
+        }
+        try write("a", at: "10:00", input: 1_000_000)
+        try write("b", at: "11:00", input: 1_000_000)
+        let file = dir.appendingPathComponent("daily.jsonl"), cache = dir.appendingPathComponent("cache.json")
+        let history = CostHistory(url: file, tool: .claude)
+        // A scanner of its own each time, so the turns come back from the cache on disk as well as from the transcripts.
         func saved(at input: Double) async -> CostHistory.Record? {
             ModelPricing.overrides = ["claude-opus-5": ModelRates(input: input, output: 0)]
-            _ = await scanner.scan(now: now, calendar: Self.utc)
+            _ = await ClaudeCostScanner(roots: [dir.appendingPathComponent("projects")], cacheURL: cache, history: history).scan(now: now, calendar: Self.utc)
             return history.load(calendar: Self.utc)[day]
         }
-        let wrong = await saved(at: 4), right = await saved(at: 2)
-        #expect(wrong?.cost == 4)
-        #expect(wrong?.rates.count == 1)
-        #expect(right?.cost == 2)
+        func lines() throws -> Int { String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count }
+        let wrong = await saved(at: 4)
+        #expect(wrong?.cost == 8)
+        #expect(wrong?.seal != nil)
+        #expect(await saved(at: 4) == wrong)
+        #expect(try lines() == 1)
+        let right = await saved(at: 3)
+        #expect(right?.cost == 6)
         #expect(right?.priceSources == [.overrides])
-        #expect(right?.rates.count == 1 && right?.rates != wrong?.rates)
+        #expect(right?.seal == wrong?.seal)
+        try FileManager.default.removeItem(at: projects.appendingPathComponent("b.jsonl"))
+        try write("c", at: "12:00", input: 1_500_000)
+        #expect(await saved(at: 2) == right)
+        #expect(try lines() == 2)
+    }
+
+    /// A line an older build wrote has no seal. One that still matches the turns on disk is given theirs, once; one
+    /// that does not is left alone.
+    @Test func aLineFromAnOlderBuildIsSealedOnceWhereItStillMatches() throws {
+        let dir = try Self.directory("history-unsealed")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("daily.jsonl")
+        let history = CostHistory(url: file, tool: .claude)
+        let day = Self.utc.startOfDay(for: DateParsing.iso8601("2026-09-20T12:00:00Z")!)
+        func record(_ input: Int) -> CostHistory.Record {
+            CostHistory.Record(cost: 1, tokens: TokenBreakdown(input: input), byModel: ["m": 1], byProject: [:], priceSources: [.overrides])
+        }
+        var live = record(10)
+        live.turns.add(at: day.addingTimeInterval(60), TokenBreakdown(input: 10), ["m"])
+        func lines() throws -> Int { String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count }
+        history.record([day: record(20)], existing: [:], calendar: Self.utc)
+        history.record([day: live], existing: history.load(calendar: Self.utc), calendar: Self.utc)
+        #expect(try lines() == 1)
+        #expect(history.load(calendar: Self.utc)[day]?.seal == nil)
+        history.record([day: record(10)], existing: [:], calendar: Self.utc)
+        for _ in 0..<2 { history.record([day: live], existing: history.load(calendar: Self.utc), calendar: Self.utc) }
+        #expect(try lines() == 3)
+        #expect(history.load(calendar: Self.utc)[day]?.seal == live.turns.seal)
     }
 
     /// The file exists but cannot be opened for writing. The days already in it must survive; the new ones may wait.
