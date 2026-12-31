@@ -47,7 +47,7 @@
       <p class="lede">Prompt caching is why a long Claude Code session costs a fraction of what its token count suggests. It is also where some of the day's most expensive turns hide: a cache miss writes back what the cache already held, at a write rate, instead of reading it at a tenth of the input price or less.</p>
       <ul class="meta-strip">
         <li>Published <time datetime="2026-09-24">24 September 2026</time></li>
-        <li class="stamp">Tested on Notchmeter 0.9.41</li>
+        <li class="stamp">Tested on Notchmeter 0.9.42</li>
         <li>Rates from Anthropic's pricing page, 2026-09-24</li>
       </ul>
     </div>
@@ -56,7 +56,7 @@
   <div class="wrap guide-body">
     <div class="answer">
       <p class="label">The short answer</p>
-      <p>A cache read costs a tenth of the input rate on most models (a twentieth on Opus 5.5, a fortieth on Fable 5.1 and Mythos 5.1). A cache write costs 1.25 times it on the 5-minute tier and twice it on the 1-hour tier. So on a model that reads at a tenth, a miss costs 12.5 to 20 times what the hit would have: rewriting 310,000 tokens on Opus 5 is about $3.10 on the 1-hour tier, where reading them would have been $0.16. Claude Code reports its own misses in the status line (since 2.1.251) and their causes (since 2.1.260). Notchmeter prices those rewrites and names the cause. It never infers a miss from a transcript, where a miss and the first turn of a session look exactly alike.</p>
+      <p>A cache read costs a tenth of the input rate on most models (a twentieth on Opus and Sonnet 5.5 and 5.6, a fortieth on Fable and Mythos 5.1 and 5.2). A cache write costs 1.25 times it on the 5-minute tier and twice it on the 1-hour tier. So on a model that reads at a tenth, a miss costs 12.5 to 20 times what the hit would have: rewriting 310,000 tokens on Opus 5 is about $3.10 on the 1-hour tier, where reading them would have been $0.16. Claude Code reports its own misses in the status line (since 2.1.251) and their causes (since 2.1.260). Notchmeter prices those rewrites and names the cause. It never infers a miss from a transcript, where a miss and the first turn of a session look exactly alike.</p>
     </div>
 
     <h2 id="multipliers">What each part of the cache costs</h2>
@@ -73,7 +73,7 @@
         </tbody>
       </table>
     </div>
-    <p>Opus 5.5 reads from the cache at 0.05 × ($0.20 a million), and Fable 5.1 and Mythos 5.1 at 0.025 ×, not 0.1 ×, which makes a miss on those models even more lopsided.</p>
+    <p>Opus 5.5 and 5.6 read from the cache at 0.05 × ($0.20 a million), Sonnet 5.5 and 5.6 at the same 0.05 × ($0.10), and Fable and Mythos 5.1 and 5.2 at 0.025 ×, not 0.1 ×, which makes a miss on those models even more lopsided.</p>
     <div class="tablewrap" role="region" aria-label="What 310,000 tokens cost as a hit and as a miss" tabindex="0">
       <table class="dtable">
         <caption>The same 310,000 cached tokens, read as a hit or rewritten after a miss</caption>
