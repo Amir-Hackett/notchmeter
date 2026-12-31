@@ -131,6 +131,51 @@ import Testing
         #expect(history.load(calendar: Self.utc)[day]?.seal == live.turns.seal)
     }
 
+    /// A turn that started before the last one saved and finished after it, for less than a line is worth. The day is
+    /// saved again with a seal over both, so a corrected price still reaches it; a day that lost a turn is not.
+    @Test func aDayThatGainsAnEarlierTurnIsSealedAgainHoweverLittleItCost() throws {
+        let dir = try Self.directory("history-outgrown")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("daily.jsonl")
+        let history = CostHistory(url: file, tool: .opencode)
+        let day = Self.utc.startOfDay(for: DateParsing.iso8601("2026-12-20T12:00:00Z")!)
+        /// The day at so many dollars a million tokens, one turn a minute; a turn of a model with no price costs nothing.
+        func record(_ turns: [(minute: Double, input: Int, priced: Bool)], rate: Double) -> CostHistory.Record {
+            var record = CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:], priceSources: [.overrides])
+            for turn in turns {
+                let cost = turn.priced ? Double(turn.input) / 1_000_000 * rate : 0, model = turn.priced ? "m" : "local"
+                record.cost += cost
+                record.tokens.input += turn.input
+                record.byModel[model, default: 0] += cost
+                record.byModelTokens[model, default: 0] += turn.input
+                record.turns.add(at: day.addingTimeInterval(turn.minute * 60), TokenBreakdown(input: turn.input), [model])
+            }
+            return record
+        }
+        func save(_ record: CostHistory.Record) throws -> (lines: Int, day: CostHistory.Record?) {
+            history.record([day: record], existing: history.load(calendar: Self.utc), calendar: Self.utc)
+            let lines = String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count
+            return (lines, history.load(calendar: Self.utc)[day])
+        }
+        let late = (minute: 1.0, input: 1_000_000, priced: true), early = (minute: 0.0, input: 100, priced: true)
+        let unpriced = (minute: 0.5, input: 5_000, priced: false)
+        #expect(try save(record([late], rate: 1.75)).lines == 1)
+        for _ in 0..<2 {
+            let grown = try save(record([early, late], rate: 1.75))
+            #expect(grown.lines == 2)
+            #expect(grown.day?.seal == record([early, late], rate: 1.75).turns.seal)
+        }
+        #expect(try save(record([early, unpriced, late], rate: 1.75)).lines == 3)
+        // Gone again, at the same cost: a deleted turn, so the line keeps its tokens and its seal.
+        let lost = try save(record([early, late], rate: 1.75))
+        #expect(lost.lines == 3)
+        #expect(lost.day?.tokens.input == 1_005_100)
+        #expect(try save(record([early, late], rate: 1)).lines == 3)
+        let corrected = try save(record([early, unpriced, late], rate: 1))
+        #expect(corrected.lines == 4)
+        #expect(abs((corrected.day?.cost ?? 0) - 1.0001) < 0.000001)
+    }
+
     /// The file exists but cannot be opened for writing. The days already in it must survive; the new ones may wait.
     @Test func anAppendThatCannotOpenTheFileLeavesTheHistoryAlone() throws {
         let fm = FileManager.default

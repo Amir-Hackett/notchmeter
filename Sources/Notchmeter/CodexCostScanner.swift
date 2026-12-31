@@ -132,9 +132,7 @@ actor CodexCostScanner {
                 cache[path] = cached
             }
             for (day, record) in cached.days where day >= cutoff {
-                var merged = days[day] ?? CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])
-                merged.add(record)
-                days[day] = merged
+                days[day, default: CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])].add(record)
             }
             // A resumed rollout can be older than the window while its file is recent, so its hours are filtered
             // here as the day records are above: the average active hour is the window's, not the file's.
@@ -184,9 +182,11 @@ actor CodexCostScanner {
         var unmodelled = 0
         for entry in entries {
             let day = calendar.startOfDay(for: entry.timestamp)
+            // In place, ahead of the copy below: a copy sharing the day's hashes would have them all copied each turn.
+            days[day, default: CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])]
+                .turns.add(at: entry.timestamp, entry.tokens, [entry.provider, entry.model])
             var record = days[day] ?? CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])
             let cost = price(entry, unpriced: &unpriced, sources: &record.priceSources)
-            record.turns.add(at: entry.timestamp, entry.tokens, [entry.provider, entry.model])
             if entry.model == nil { unmodelled += 1 }
             record.cost += cost
             record.tokens += entry.tokens

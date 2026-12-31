@@ -48,7 +48,7 @@
       <ul class="meta-strip">
         <li>Published <time datetime="2026-09-24">24 September 2026</time></li>
         <li class="stamp">Tested on Notchmeter 0.9.42</li>
-        <li>Sources read 2026-09-01; rates 2026-09-24</li>
+        <li>Sources read 2026-09-01; rates 2026-12-31</li>
       </ul>
     </div>
   </header>
@@ -91,7 +91,7 @@
     <p>Three more rules come straight from Anthropic's pricing page and the Agent SDK's cost documentation. A response whose usage says <code>inference_geo: "us"</code> is multiplied by 1.1 on every bucket, because US-only inference on Claude 4.6 and later is billed at that premium. A web search adds $10 per 1,000 searches, after the multiplier, which never applies to a per-request fee. And a response marked <code>speed: "fast"</code> on Opus 5 or Opus 4.8 is priced at twice the standard rate, and on Opus 5.5 and 5.6 at the page's own fast rate, $8 input and $40 output, with their 0.05 × cache read applied to the fast input rate ($0.40).</p>
     <div class="tablewrap" role="region" aria-label="Rates for five current models" tabindex="0">
       <table class="dtable">
-        <caption>Five of the rates, dollars per million tokens, from Anthropic's pricing page on 2026-09-24</caption>
+        <caption>Five of the rates, dollars per million tokens, from Anthropic's pricing page on 2026-12-31</caption>
         <thead><tr><th scope="col">Model</th><th scope="col" class="num">Input</th><th scope="col" class="num">Output</th><th scope="col" class="num">5m write</th><th scope="col" class="num">1h write</th><th scope="col" class="num">Cache read</th></tr></thead>
         <tbody>
           <tr><th scope="row">Fable 5.1</th><td class="num">10</td><td class="num">50</td><td class="num">12.50</td><td class="num">20</td><td class="num">0.25</td></tr>
@@ -152,7 +152,7 @@
         <li><a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/accuracy.md">docs/accuracy.md</a>: every rule above, the full rate tables, and the golden tests that pin them.</li>
         <li>Anthropic, <a href="https://code.claude.com/docs/en/costs">Manage costs effectively</a> (Claude Code documentation), read 2026-09-01.</li>
         <li>Anthropic, <a href="https://code.claude.com/docs/en/agent-sdk/cost-tracking">Track cost and usage</a> (Agent SDK documentation), read 2026-09-01.</li>
-        <li>Anthropic, <a href="https://platform.claude.com/docs/en/about-claude/pricing">Pricing</a>, read 2026-09-01, and its rate table again on 2026-12-31, when the rates in the table above still matched it.</li>
+        <li>Anthropic, <a href="https://platform.claude.com/docs/en/about-claude/pricing">Pricing</a>, read 2026-09-01, and its rate table again on 2026-12-31; the rates on this page are from that day.</li>
       </ul>
     </div>
   </div>

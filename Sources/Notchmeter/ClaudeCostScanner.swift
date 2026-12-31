@@ -673,6 +673,8 @@ actor ClaudeCostScanner {
                 let start = FileDigest.start(of: index)
                 guard start >= windowStart else { continue }
                 let day = calendar.startOfDay(for: start)
+                // In place, ahead of the copy below: a copy sharing the day's hashes would have them all copied each time.
+                days[day, default: CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])].turns.add(bucket.turns)
                 var record = days[day] ?? CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])
                 record.cost += bucket.cost
                 record.tokens += bucket.tokens
@@ -681,7 +683,6 @@ actor ClaudeCostScanner {
                 record.byProjectTokens.merge(bucket.byProjectTokens, uniquingKeysWith: +)
                 record.byProject.merge(bucket.byProject, uniquingKeysWith: +)
                 record.priceSources.formUnion(bucket.priceSources)
-                record.turns.add(bucket.turns)
                 days[day] = record
             }
         }
@@ -871,6 +872,8 @@ struct CostHistory: Sendable {
         ///
         /// The seal settles it. Every turn this line counted is still there and unchanged, so whatever moved the
         /// figure was the price, and a turn deleted or replaced breaks the seal whatever the tokens and the rates say.
+        /// So does a turn that finished after the last scan before the price changed (`isOutgrown` takes in the others).
+        /// That day keeps the larger figure: where the two cannot be told apart, nothing is lowered.
         ///
         /// A line written before 0.9.42 has no seal, and two things stand in for it. `fresh` counts every token this
         /// line did, bucket by bucket and model by model; and the two were priced under different tables, or this line
@@ -891,6 +894,14 @@ struct CostHistory: Sendable {
                 && (guessed || priceSources != fresh.priceSources)
                 && fresh.tokens.covers(tokens)
                 && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
+        }
+
+        /// True when `fresh` counts a turn the seal does not, at a time the seal already covers: one still being written
+        /// when this line was. It can cost too little to be worth a line of its own, and the seal would then pass it off
+        /// as a deleted turn at the next corrected price. Only a day that has lost nothing is taken, in dollars or tokens.
+        func isOutgrown(by fresh: Record) -> Bool {
+            guard let seal, fresh.cost >= cost, fresh.tokens.covers(tokens) else { return false }
+            return !fresh.turns.holds(seal)
         }
 
         mutating func add(_ other: Record) {
@@ -1102,7 +1113,7 @@ struct CostHistory: Sendable {
             let seal = unsealed ? record.turns.seal : nil
             if !repriced, seal == nil, let known = existing[day], known.cost >= record.cost - 0.0005,
                record.sessionTokensPerPercent == nil || known.sessionTokensPerPercent == record.sessionTokensPerPercent,
-               record.priceSources.isSubset(of: known.priceSources) { continue }
+               record.priceSources.isSubset(of: known.priceSources), !known.isOutgrown(by: record) { continue }
             var record = record
             if !repriced, let known = existing[day], known.cost > record.cost {
                 // The larger figure is the line on file, priced when every transcript was still there; the lines
