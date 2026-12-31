@@ -410,6 +410,15 @@ import Testing
         #expect(ModelPricing.rates(for: "claude-fable-5") == ModelPricing.fable5)
         // A Fable the table has never heard of takes the family's newest row.
         #expect(ModelPricing.rates(for: "claude-fable-9") == ModelPricing.fable52)
+        // 5.6 has rows of its own too: without them the ids are prefix matches for `claude-opus-5` and
+        // `claude-sonnet-5`, whose cache reads cost two and a half times and twice as much.
+        #expect(ModelPricing.rates(for: "claude-opus-5-6") == ModelPricing.opus56)
+        #expect(ModelPricing.rates(for: "us.anthropic.claude-opus-5-6", speed: "fast") == ModelPricing.opus56Fast)
+        #expect(ModelPricing.rates(for: "claude-sonnet-5-6") == ModelPricing.sonnet56)
+        #expect(ModelPricing.rates(for: "claude-opus-5") == ModelPricing.opus5)
+        #expect(ModelPricing.rates(for: "claude-sonnet-5") == ModelPricing.sonnet5)
+        #expect(ModelPricing.rates(for: "claude-opus-9") == ModelPricing.opus56)
+        #expect(ModelPricing.rates(for: "claude-sonnet-9") == ModelPricing.sonnet56)
         #expect(ModelPricing.rates(for: "claude-sonnet-4-5@20250929") == ModelPricing.sonnetLegacy)
         #expect(ModelPricing.rates(for: "claude-haiku-9") == ModelPricing.haiku45)
         #expect(ModelPricing.rates(for: "gpt-5") == nil)

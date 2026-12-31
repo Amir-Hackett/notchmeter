@@ -159,22 +159,26 @@ enum PriceSource: Hashable, Sendable, Codable {
     }
 }
 
-/// Prices as published on platform.claude.com, snapshot 2026-11-18 (`ModelPricing.snapshotDate`; the committed copy
+/// Prices as published on platform.claude.com, snapshot 2026-12-31 (`ModelPricing.snapshotDate`; the committed copy
 /// is `Sources/Notchmeter/Resources/pricing-snapshot.json`, which `.github/workflows/pricing.yml` diffs against the
 /// live page, as it does `pricing/catalog.json`).
 /// Unknown versions fall back to their family's newest rate so a fresh model still prices roughly right until the
 /// table is updated. Overrides (Claude Code's `modelPricing`, or Notchmeter's own file) win over the table, and
 /// Notchmeter's catalog (PricingCatalog) adds rows to it and updates them from their effective dates.
 enum ModelPricing {
-    static let snapshotDate = "2026-11-18"
+    static let snapshotDate = "2026-12-31"
     /// Fable 5.2 and Mythos 5.2 (2026-11-09) are a fifth cheaper than 5.1 and keep its 0.025x cache read ($0.20).
     static let fable52 = ModelRates(input: 8, output: 40, cacheRead: 0.2)
     static let fable51 = ModelRates(input: 10, output: 50, cacheRead: 0.25)
     static let fable5 = ModelRates(input: 10, output: 50, cacheRead: 1.0)
+    /// Opus 5.6 (2026-12-21) has every rate of Opus 5.5, its 0.05x cache read ($0.20) included.
+    static let opus56 = ModelRates(input: 4, output: 20, cacheRead: 0.2)
     /// Opus 5.5 reads its cache at 0.05x input ($0.20), the page's own exception to the 0.1x rule.
     static let opus55 = ModelRates(input: 4, output: 20, cacheRead: 0.2)
     static let opus5 = ModelRates(input: 5, output: 25)
     static let opusLegacy = ModelRates(input: 15, output: 75)
+    /// Sonnet 5.6 (2026-12-21) has every rate of Sonnet 5.5, its 0.05x cache read ($0.10) included.
+    static let sonnet56 = ModelRates(input: 2, output: 10, cacheRead: 0.1)
     /// Sonnet 5.5 reads its cache at 0.05x input ($0.10), as Opus 5.5 does; Sonnet 5 stays at the 0.1x rule.
     static let sonnet55 = ModelRates(input: 2, output: 10, cacheRead: 0.1)
     static let sonnet5 = ModelRates(input: 2, output: 10)
@@ -187,6 +191,8 @@ enum ModelPricing {
     static let haiku3 = ModelRates(input: 0.25, output: 1.25)
     /// Fast mode bills Opus 5 and Opus 4.8 at twice the standard token rates.
     static let opusFast = ModelRates(input: 10, output: 50)
+    /// Fast mode on Opus 5.6 is priced as on Opus 5.5 ($8/$40), with the same stacking.
+    static let opus56Fast = ModelRates(input: 8, output: 40, cacheRead: 0.4)
     /// Fast mode on Opus 5.5 is its own row ($8/$40), and the page stacks the caching multipliers on it, the
     /// model's 0.05x cache read included.
     static let opus55Fast = ModelRates(input: 8, output: 40, cacheRead: 0.4)
@@ -204,16 +210,18 @@ enum ModelPricing {
     /// and `claude-haiku-5-5` are the same shape (2026-11-07): without rows of their own they read as Sonnet 5 and as
     /// nothing the Haiku family's newest row could stand in for. So are `claude-fable-5-2` and `claude-mythos-5-2`
     /// (2026-11-18), which matched `claude-fable-5` and `claude-mythos-5`: a quarter too high on input and output, and
-    /// five times too high on every cache read.
+    /// five times too high on every cache read. And `claude-opus-5-6` and `claude-sonnet-5-6` (2026-12-31), which
+    /// matched `claude-opus-5` and `claude-sonnet-5`: Opus a quarter too high on input and output and two and a half
+    /// times on cache reads, Sonnet twice too high on cache reads alone.
     static let table: [(prefix: String, rates: ModelRates)] = [
         ("claude-fable-5-2", fable52), ("claude-mythos-5-2", fable52),
         ("claude-fable-5-1", fable51), ("claude-mythos-5-1", fable51),
         ("claude-fable-5", fable5), ("claude-mythos-5", fable5),
-        ("claude-opus-5-5", opus55),
+        ("claude-opus-5-6", opus56), ("claude-opus-5-5", opus55),
         ("claude-opus-5", opus5), ("claude-opus-4-8", opus5), ("claude-opus-4-7", opus5),
         ("claude-opus-4-6", opus5), ("claude-opus-4-5", opus5),
         ("claude-opus-4-1", opusLegacy), ("claude-opus-4", opusLegacy),
-        ("claude-sonnet-5-5", sonnet55), ("claude-sonnet-5", sonnet5),
+        ("claude-sonnet-5-6", sonnet56), ("claude-sonnet-5-5", sonnet55), ("claude-sonnet-5", sonnet5),
         ("claude-sonnet-4-6", sonnetLegacy), ("claude-sonnet-4-5", sonnetLegacy), ("claude-sonnet-4", sonnetLegacy),
         ("claude-3-7-sonnet", sonnetLegacy), ("claude-3-5-sonnet", sonnetLegacy),
         ("claude-haiku-5-5", haiku55), ("claude-haiku-4-5", haiku45),
@@ -225,7 +233,7 @@ enum ModelPricing {
     /// what the page says of Opus 4.6 ("billed at standard rates").
     static let fastTable: [(prefix: String, rates: ModelRates)] = [
         ("claude-fable-5-2", fable52Fast), ("claude-mythos-5-2", fable52Fast),
-        ("claude-opus-5-5", opus55Fast), ("claude-opus-5", opusFast), ("claude-opus-4-8", opusFast),
+        ("claude-opus-5-6", opus56Fast), ("claude-opus-5-5", opus55Fast), ("claude-opus-5", opusFast), ("claude-opus-4-8", opusFast),
     ]
 
     /// Rates by normalised model id that replace the table, and which of them came from Claude Code's settings
@@ -342,8 +350,8 @@ enum ModelPricing {
         }
         let family: ModelRates? =
             if name.contains("fable") || name.contains("mythos") { fast ? fable52Fast : fable52 }
-            else if name.contains("opus") { fast ? opus55Fast : opus55 }
-            else if name.contains("sonnet") { sonnet5 }
+            else if name.contains("opus") { fast ? opus56Fast : opus56 }
+            else if name.contains("sonnet") { sonnet56 }
             else if name.contains("haiku") { haiku45 }
             else { nil }
         return family.map { Priced(rates: $0, source: .family) }
