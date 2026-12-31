@@ -1118,23 +1118,25 @@ struct CostHistory: Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         var appended = Data()
         var merged = existing
-        for (day, record) in days where record.cost > 0 {
-            let repriced = existing[day]?.isRepriced(by: record) ?? false
-            // A line written before 0.9.42 that still matches what is on disk is given its seal, once.
-            let unsealed = existing[day].map { $0.seal == nil && $0.tokens == record.tokens && abs($0.cost - record.cost) <= 0.0005 } ?? false
-            let seal = unsealed ? record.turns.seal : nil
-            if !repriced, seal == nil, let known = existing[day], known.cost >= record.cost - 0.0005,
-               record.sessionTokensPerPercent == nil || known.sessionTokensPerPercent == record.sessionTokensPerPercent,
-               record.priceSources.isSubset(of: known.priceSources), !known.isOutgrown(by: record) { continue }
-            var record = record
-            if !repriced, let known = existing[day], known.cost > record.cost {
-                // The larger figure is the line on file, priced when every transcript was still there; the lines
-                // still here were priced now, so both sets of sources priced the day. Its seal stays that of the turns
-                // behind the figure that is kept.
-                let priced = record.priceSources
-                record = known
-                record.priceSources.formUnion(priced)
-                record.seal = known.seal ?? seal
+        for (day, fresh) in days where fresh.cost > 0 {
+            var record = fresh
+            if let known = existing[day], known.cost >= fresh.cost - 0.0005, !known.isRepriced(by: fresh) {
+                // A line written before 0.9.42 that still matches what is on disk is given its seal, once.
+                let unsealed = known.seal == nil && known.tokens == fresh.tokens && abs(known.cost - fresh.cost) <= 0.0005
+                let seal = unsealed ? fresh.turns.seal : nil
+                if seal == nil, !known.isOutgrown(by: fresh),
+                   fresh.sessionTokensPerPercent == nil || known.sessionTokensPerPercent == fresh.sessionTokensPerPercent,
+                   fresh.priceSources.isSubset(of: known.priceSources) { continue }
+                // Whatever the line is written again for, its figures and its seal stay unless every turn behind them
+                // is still here: they were priced when all of them were. The lines still here were priced now, so both
+                // sets of sources priced the day.
+                let whole = known.seal.map { fresh.turns.holds($0) } ?? fresh.tokens.covers(known.tokens)
+                if fresh.cost < known.cost || !whole {
+                    record = known
+                    record.priceSources.formUnion(fresh.priceSources)
+                    record.sessionTokensPerPercent = fresh.sessionTokensPerPercent
+                    record.seal = known.seal ?? seal
+                }
             }
             if record.sessionTokensPerPercent == nil { record.sessionTokensPerPercent = existing[day]?.sessionTokensPerPercent }
             merged[day] = record

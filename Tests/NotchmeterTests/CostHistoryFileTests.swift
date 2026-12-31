@@ -184,6 +184,44 @@ import Testing
         }
     }
 
+    /// A line can be written again for its metering or its price table alone. With its turn deleted and another of the
+    /// same size in its place, it keeps the seal of the turn it counted, and a corrected price does not lower it.
+    @Test func aLineWrittenAgainForSomethingElseKeepsTheSealOfTheTurnsItCounted() throws {
+        let dir = try Self.directory("history-metadata")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("daily.jsonl")
+        let history = CostHistory(url: file, tool: .claude)
+        let day = Self.utc.startOfDay(for: DateParsing.iso8601("2026-12-20T12:00:00Z")!)
+        func record(minute: Double, cost: Double, metering: Double? = nil, sources: Set<PriceSource> = [.overrides]) -> CostHistory.Record {
+            var record = CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: 100_000), byModel: ["m": cost], byProject: [:],
+                                            byModelTokens: ["m": 100_000], sessionTokensPerPercent: metering, priceSources: sources)
+            record.turns.add(at: day.addingTimeInterval(minute * 60), record.tokens, ["m"])
+            return record
+        }
+        func save(_ record: CostHistory.Record) throws -> (lines: Int, day: CostHistory.Record?) {
+            history.record([day: record], existing: history.load(calendar: Self.utc), calendar: Self.utc)
+            let lines = String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count
+            return (lines, history.load(calendar: Self.utc)[day])
+        }
+        let counted = record(minute: 1, cost: 0.4).turns.seal
+        #expect(try save(record(minute: 1, cost: 0.4)).lines == 1)
+        // Each of these is written once, however often it is read again, the last with less on disk than was counted.
+        for (lines, other) in [(2, record(minute: 0, cost: 0.4, metering: 900)), (3, record(minute: 0, cost: 0.4, sources: [.catalog("2026-12-20")])),
+                               (4, record(minute: 0, cost: 0.3, metering: 700))] {
+            for _ in 0..<2 {
+                let saved = try save(other)
+                #expect(saved.lines == lines)
+                #expect(saved.day?.seal == counted)
+                #expect(saved.day?.cost == 0.4)
+            }
+        }
+        let after = try save(record(minute: 0, cost: 0.2))
+        #expect(after.lines == 4)
+        #expect(after.day?.sessionTokensPerPercent == 700)
+        #expect(after.day?.priceSources == [.overrides, .catalog("2026-12-20")])
+        #expect(try save(record(minute: 1, cost: 0.2)).day?.cost == 0.2)
+    }
+
     /// The seal's own rule: all of its turns, and at most one more ahead of the last of them.
     @Test func aSealHoldsWithOneLateTurnAndNeverWithOneMissing() throws {
         let day = DateParsing.iso8601("2026-12-20T00:00:00Z")!
