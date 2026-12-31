@@ -272,6 +272,63 @@ private func utc(_ text: String) -> Date { DateParsing.iso8601(text)! }
         "INSERT INTO session VALUES ('\(id)', 'p', NULL, 's', '\(directory)', '\(title)', 'v', \(millis), \(millis), NULL);\n"
     }
 
+    /// What OpenCode 2 adds: `session_v2`, whose rows its messages belong to, with the old `session` left behind.
+    static let sessionV2 = """
+    CREATE TABLE session_v2 (id text PRIMARY KEY, project_id text NOT NULL, parent_id text, fork_session_id text, slug text NOT NULL,
+        directory text NOT NULL, title text, version text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, time_archived integer);
+    """
+
+    static func sessionV2(_ id: String, at millis: Int64, fork: String? = nil) -> String {
+        "INSERT INTO session_v2 VALUES ('\(id)', 'p', NULL, \(fork.map { "'\($0)'" } ?? "NULL"), 's', '/Users/x/new', 't', 'v', \(millis), \(millis), NULL);\n"
+    }
+
+    /// A row as OpenCode 2 writes it: `type` and `id` are columns, and the stored object holds neither.
+    static func stored(_ id: String, session: String, type: String = "assistant", seq: Int, at millis: Int64, input: Int = 0, more: String = "") -> String {
+        let usage = type == "user" ? "" : #","model":{"id":"glm-5.2","providerID":"opencode-go"},"tokens":{"input":\#(input),"output":0,"reasoning":0,"cache":{"read":0,"write":0}}"#
+        return #"INSERT INTO session_message VALUES ('\#(id)', '\#(session)', '\#(type)', \#(seq), \#(millis), \#(millis), '{"time":{"created":\#(millis)}\#(usage)\#(more)}');"# + "\n"
+    }
+
+    @Test func anOpenCode2DatabaseIsReadWithItsMigratedAndForkedTurnsCountedOnce() throws {
+        let data = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let now = Date()
+        let millis = Int64(now.timeIntervalSince1970 * 1000) - 600_000
+        // ses_1 began in the old tables, was carried across under the same message id, and went on in the new one.
+        // ses_2 is a fork of it: one turn copied under a new id at its original time, and one of its own.
+        try Self.database(at: data.appendingPathComponent("opencode.db"), Self.sessionV2 + Self.session("ses_1", at: millis) + Self.assistant("msg_a", session: "ses_1", at: millis)
+                          + Self.sessionV2("ses_1", at: millis) + Self.sessionV2("ses_2", at: millis + 30_000, fork: "ses_1")
+                          + Self.stored("msg_a", session: "ses_1", seq: 1, at: millis, input: 1000)
+                          + Self.stored("msg_b", session: "ses_1", seq: 2, at: millis + 10_000, input: 20)
+                          + Self.stored("msg_c", session: "ses_1", type: "compaction", seq: 3, at: millis + 20_000, input: 300)
+                          + Self.stored("copy_2", session: "ses_2", seq: 2, at: millis + 10_000, input: 20)
+                          + Self.stored("msg_d", session: "ses_2", seq: 4, at: millis + 40_000, input: 4))
+        let read = OpenCodeStore.usage(data: data, environment: [:], since: now.addingTimeInterval(-Period.day))
+        #expect(read.problem == nil)
+        #expect(Set(read.usage.map(\.id)) == ["msg_a", "msg_b", "msg_c", "msg_d"])
+        #expect(read.usage.first { $0.id == "msg_d" }?.tokens.input == 4)
+        #expect(read.usage.first { $0.id == "msg_d" }?.directory == "/Users/x/new")
+    }
+
+    @Test func anOpenCode2SessionsTurnIsReadFromItsNewMessages() throws {
+        let data = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let now = Date()
+        let prompted = Int64(now.timeIntervalSince1970 * 1000) - 60_000
+        let old = prompted - 3_600_000
+        // The old table's copy of the session finished an hour ago; the new one is mid-turn.
+        try Self.database(at: data.appendingPathComponent("opencode.db"), Self.sessionV2 + Self.session("ses_1", at: old) + Self.assistant("msg_a", session: "ses_1", at: old)
+                          + Self.sessionV2("ses_1", at: prompted) + Self.stored("msg_a", session: "ses_1", seq: 1, at: old, input: 1000)
+                          + Self.stored("msg_b", session: "ses_1", type: "user", seq: 2, at: prompted)
+                          + Self.stored("msg_c", session: "ses_1", seq: 3, at: prompted + 5000))
+        let read = OpenCodeStore.sessions(data: data, environment: [:], since: now.addingTimeInterval(-Period.day), titles: false, now: now)
+        #expect(read.problem == nil)
+        #expect(read.sessions.count == 1)
+        #expect(read.sessions.first?.directory == "/Users/x/new")
+        #expect(read.sessions.first?.turn == .working(since: Date(timeIntervalSince1970: Double(prompted) / 1000)))
+        #expect(OpenCodeStore.failure(of: ["type": "provider.rate-limit", "message": "slow down", "status": 429]) == "rate_limit")
+        #expect(OpenCodeStore.failure(of: ["type": "aborted", "message": "stopped"]) == "aborted")
+    }
+
     @Test func turnsAreReadFromEveryDatabaseOnceAndTheFileIsLeftAsItWas() throws {
         let data = try Self.folder()
         defer { try? FileManager.default.removeItem(at: data) }

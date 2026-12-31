@@ -44,7 +44,7 @@ import Testing
         let built = PriceSource.builtIn("2026-09-24")
         let catalog = PriceSource.catalog("2026-10-01")
         func record(_ cost: Double, _ sources: Set<PriceSource>) -> CostHistory.Record {
-            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: 10), byModel: [:], byProject: [:], priceSources: sources)
+            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: Int(cost * 10)), byModel: [:], byProject: [:], priceSources: sources)
         }
         func lines() throws -> [String] { String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").map(String.init) }
         history.record([day: record(10, [built])], existing: [:], calendar: Self.utc)
@@ -135,7 +135,7 @@ import Testing
     static let utc = DailyHistoryWrites.utc
 
     static func record(_ cost: Double) -> CostHistory.Record {
-        CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: 10), byModel: [:], byProject: [:])
+        CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: Int(cost * 10)), byModel: [:], byProject: [:])
     }
 
     @Test func legacyAndNewFilesMergeAndTheNewerReadingWins() throws {

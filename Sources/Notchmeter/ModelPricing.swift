@@ -376,7 +376,7 @@ enum ModelPricing {
     static func normalize(_ model: String) -> String {
         var name = model.lowercased()
         if let at = name.firstIndex(of: "@") { name = String(name[..<at]) }
-        if let dot = name.lastIndex(of: "."), name.hasPrefix("anthropic.") || name.hasPrefix("us.") || name.hasPrefix("eu.") {
+        if let dot = name.lastIndex(of: "."), name.contains("anthropic.") || name.hasPrefix("us.") || name.hasPrefix("eu.") {
             name = String(name[name.index(after: dot)...])
         }
         return name

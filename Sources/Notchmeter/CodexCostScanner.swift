@@ -6,7 +6,8 @@ struct CodexUsage: Equatable, Sendable {
     let model: String?
     let project: String?
     let tokens: TokenBreakdown
-    /// The rollout's `response_id`; one turn is recorded once per response, and a resumed session replays it.
+    /// What names the turn: the rollout's `response_id`, or for a `token_count` event the running total it reports
+    /// (`eventKey`). A resumed or forked session replays both.
     let dedupeKey: String?
     /// The rollout's `session_meta.model_provider` (codex-rs `SessionMeta`): `openai` on a ChatGPT or API-key login,
     /// and the id from `config.toml` for anything else (`ollama`, `lmstudio`, an Azure deployment). nil on a rollout
@@ -29,7 +30,7 @@ struct CodexUsage: Equatable, Sendable {
 }
 
 /// Prices what Codex has already written to disk. Codex records each turn's token usage in its session rollouts
-/// under `$CODEX_HOME/sessions`: a `token_usage_record` line per response (codex-rs `TokenUsageRecord`), and on
+/// under `$CODEX_HOME/sessions`, and under `archived_sessions` once a session is archived: a `token_usage_record` line per response (codex-rs `TokenUsageRecord`), and on
 /// older builds a `token_count` event carrying `TokenUsageInfo`, whose `last_token_usage` is the turn just
 /// finished. The model comes from the `turn_context` line that opened the turn and the folder from its `cwd`.
 /// The rules and their sources are written down in docs/accuracy.md.
@@ -48,10 +49,15 @@ actor CodexCostScanner {
         let unpriced: Set<String>
         /// Turns whose rollout never named a model, which cannot be priced at all.
         let unmodelled: Int
+        let threadID: String?
+        let parentID: String?
+        /// Every turn the file names, and the ones among them an earlier file already held when this was digested.
+        let keys: [String]
+        let repeated: Set<String>
 
         func withoutEntries() -> CachedFile {
-            CachedFile(size: size, modified: modified, pricing: pricing, days: days, costByHour: costByHour,
-                       entries: nil, unpriced: unpriced, unmodelled: unmodelled)
+            CachedFile(size: size, modified: modified, pricing: pricing, days: days, costByHour: costByHour, entries: nil,
+                       unpriced: unpriced, unmodelled: unmodelled, threadID: threadID, parentID: parentID, keys: keys, repeated: repeated)
         }
     }
 
@@ -66,7 +72,8 @@ actor CodexCostScanner {
         self.history = history
     }
 
-    nonisolated var sessionsFolder: URL { root.appendingPathComponent("sessions") }
+    /// Where Codex keeps rollouts: archiving a session moves its file from the first folder to the second.
+    nonisolated var rolloutFolders: [URL] { ["sessions", "archived_sessions"].map { root.appendingPathComponent($0) } }
 
     /// Prices every rollout touched inside the window, folds the day totals into the durable history and answers
     /// with Codex's own ProviderCost. nil when there is nothing to price.
@@ -82,19 +89,40 @@ actor CodexCostScanner {
         var unmodelled = 0
         var fine: [CodexUsage] = []
         let projects = ProjectName.Resolver()
-        for url in Self.rolloutFiles(under: sessionsFolder, modifiedSince: cutoff) {
+        // A forked session's rollout opens with a copy of its parent's turns, so a turn is counted in the first file
+        // that holds it. Files come oldest first, which puts the parent, and the day the turn really ran, ahead.
+        var seen: Set<String> = []
+        var roots: [String: String] = [:]
+        for url in Self.rolloutFiles(under: rolloutFolders, modifiedSince: cutoff) {
             let path = url.path
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             let size = values?.fileSize ?? 0
             let modified = values?.contentModificationDate ?? .distantPast
             live.insert(path)
             let needsEntries = modified >= fineSince
+            var hit = cache[path]
+            if let found = hit, found.size != size || found.modified != modified || found.pricing != pricing || (found.entries == nil && needsEntries) {
+                hit = nil
+            }
+            func parse() -> Rollout { (try? Data(contentsOf: url)).map { Self.parseRollout($0, projects: projects) } ?? Rollout() }
+            var rollout = hit == nil ? parse() : nil
+            let keys = hit?.keys ?? rollout?.entries.compactMap(\.dedupeKey) ?? []
+            let threadID = hit == nil ? rollout?.threadID : hit?.threadID
+            let parentID = hit == nil ? rollout?.parentID : hit?.parentID
+            // Two unrelated sessions can report the same running total; only a session's own forks repeat it.
+            let family = parentID.map { roots[$0] ?? $0 } ?? threadID ?? path
+            if let threadID { roots[threadID] = family }
+            func scoped(_ key: String) -> String { key.hasPrefix(Self.eventPrefix) ? family + " " + key : key }
+            let repeated = Set(keys.filter { seen.contains(scoped($0)) })
+            seen.formUnion(keys.map(scoped))
             var cached: CachedFile
-            if let hit = cache[path], hit.size == size, hit.modified == modified, hit.pricing == pricing, hit.entries != nil || !needsEntries {
+            if let hit, hit.repeated == repeated {
                 cached = hit
             } else {
-                let entries = Self.dedupe((try? Data(contentsOf: url)).map { Self.parseFile($0, projects: projects) } ?? [])
-                cached = Self.digest(entries, size: size, modified: modified, pricing: pricing, calendar: calendar)
+                if rollout == nil { rollout = parse() }
+                let entries = Self.dedupe(rollout?.entries ?? []).filter { entry in entry.dedupeKey.map { !repeated.contains($0) } ?? true }
+                cached = Self.digest(entries, size: size, modified: modified, pricing: pricing, calendar: calendar,
+                                     threadID: threadID, parentID: parentID, keys: keys, repeated: repeated)
                 cache[path] = cached
             }
             if !needsEntries, cached.entries != nil {
@@ -120,7 +148,7 @@ actor CodexCostScanner {
         let stored = history?.load(calendar: calendar) ?? [:]
         // A day whose rollouts Codex has since removed keeps the larger total the history remembers for it, and
         // the sources that priced the turns still here join the ones recorded for it (ClaudeCostScanner does the same).
-        // A day that was guessed and whose turns are all still here takes the lower figure a published price gives it.
+        // A day whose turns are all still here takes the lower figure a corrected price gives it.
         var merged = stored
         for (day, record) in days {
             if (stored[day]?.cost ?? 0) <= record.cost + 1e-9 || stored[day]?.isRepriced(by: record) == true {
@@ -146,7 +174,8 @@ actor CodexCostScanner {
     }
 
     /// A file's priced day records, hour buckets and unpriced models, held against its size and modification date.
-    private static func digest(_ entries: [CodexUsage], size: Int, modified: Date, pricing: String, calendar: Calendar) -> CachedFile {
+    private static func digest(_ entries: [CodexUsage], size: Int, modified: Date, pricing: String, calendar: Calendar,
+                               threadID: String?, parentID: String?, keys: [String], repeated: Set<String>) -> CachedFile {
         var days: [Date: CostHistory.Record] = [:]
         var costByHour: [Int: Double] = [:]
         var unpriced: Set<String> = []
@@ -168,7 +197,8 @@ actor CodexCostScanner {
             costByHour[Int(entry.timestamp.timeIntervalSince1970 / 3600), default: 0] += cost
         }
         return CachedFile(size: size, modified: modified, pricing: pricing, days: days, costByHour: costByHour,
-                          entries: entries, unpriced: unpriced, unmodelled: unmodelled)
+                          entries: entries, unpriced: unpriced, unmodelled: unmodelled,
+                          threadID: threadID, parentID: parentID, keys: keys, repeated: repeated)
     }
 
     /// Tokens at OpenAI list price as of the turn, or at `OpenAIPricing.estimate`'s labelled guess for an id with no
@@ -190,30 +220,51 @@ actor CodexCostScanner {
         return 0
     }
 
-    /// Every rollout under `sessions/` touched since `modifiedSince`, path-sorted so the scan order is deterministic.
-    static func rolloutFiles(under sessions: URL, modifiedSince: Date) -> [URL] {
+    /// Every rollout in `folders` touched since `modifiedSince`, oldest session first: a rollout's name opens with the
+    /// time its session started (`rollout-2026-09-01T14-00-00-<id>.jsonl`), whichever folder it is in.
+    static func rolloutFiles(under folders: [URL], modifiedSince: Date) -> [URL] {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
-        guard let enumerator = FileManager.default.enumerator(at: sessions, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else {
-            return []
-        }
         var files: [URL] = []
-        for case let url as URL in enumerator where url.pathExtension == "jsonl" {
-            let values = try? url.resourceValues(forKeys: Set(keys))
-            guard values?.isRegularFile == true, (values?.contentModificationDate ?? .distantPast) >= modifiedSince else { continue }
-            files.append(url)
+        for folder in folders {
+            guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { continue }
+            for case let url as URL in enumerator where url.pathExtension == "jsonl" {
+                let values = try? url.resourceValues(forKeys: Set(keys))
+                guard values?.isRegularFile == true, (values?.contentModificationDate ?? .distantPast) >= modifiedSince else { continue }
+                files.append(url)
+            }
         }
-        return files.sorted { $0.path < $1.path }
+        return files.sorted { ($0.lastPathComponent, $0.path) < ($1.lastPathComponent, $1.path) }
     }
 
-    /// One rollout. `token_usage_record` lines are the record of a turn; where a file has any, the `token_count`
-    /// events in the same file are running totals of those same turns and are left alone.
-    /// `projects` is the scan's resolver, so a worktree's `.git` is read once per scan rather than once per rollout.
+    /// One rollout as read: its turns, the thread it belongs to, and the thread that one was forked from, if any.
+    struct Rollout {
+        var threadID: String?
+        var parentID: String?
+        var entries: [CodexUsage] = []
+    }
+
+    /// One rollout's turns, as `parseRollout` reads them.
     static func parseFile(_ data: Data, projects: ProjectName.Resolver = ProjectName.Resolver()) -> [CodexUsage] {
+        parseRollout(data, projects: projects).entries
+    }
+
+    /// One rollout. `token_usage_record` lines are the record of a turn; once a file has any, the `token_count`
+    /// events beside them describe those same turns and are left alone. A session an older Codex began and a newer
+    /// one went on with has events alone for its first turns, so events ahead of the first record are kept unless a
+    /// record states the same usage.
+    ///
+    /// A forked session's file repeats its parent's records under the parent's `thread_id`, stamped with the time of
+    /// the fork. They are left out here rather than matched, since the parent may be older than the scan's window.
+    /// `projects` is the scan's resolver, so a worktree's `.git` is read once per scan rather than once per rollout.
+    static func parseRollout(_ data: Data, projects: ProjectName.Resolver = ProjectName.Resolver()) -> Rollout {
         // The four line types worth parsing, as the byte markers their `"type"` field carries. Everything else in
         // a rollout is the conversation itself, which is never read here.
         let markers = ["token_usage_record", "token_count", "turn_context", "session_meta"].map { Data($0.utf8) }
         var records: [CodexUsage] = []
         var events: [CodexUsage] = []
+        var eventsBeforeRecords = 0
+        var copiedRecords = false
+        var rollout = Rollout()
         var model: String?
         var project: String?
         var provider: String?
@@ -229,31 +280,62 @@ actor CodexCostScanner {
             let payload = object["payload"] as? [String: Any]
             switch type {
             case "turn_context", "session_meta":
+                // The first `session_meta` is the file's own; a fork can carry its parent's after it.
+                if type == "session_meta", rollout.threadID == nil {
+                    rollout.threadID = payload?["id"] as? String
+                    rollout.parentID = payload?["forked_from_id"] as? String
+                }
                 if let name = payload?["model"] as? String, !name.isEmpty { model = name }
                 if let cwd = payload?["cwd"] as? String, let name = projects.name(ofPath: cwd) { project = name }
                 if let name = payload?["model_provider"] as? String, !name.isEmpty { provider = name }
             case "token_usage_record":
+                if records.isEmpty { eventsBeforeRecords = events.count }
                 guard let stamp = timestamp(object), let tokens = tokens(payload?["usage"]) else { continue }
-                records.append(CodexUsage(timestamp: stamp, model: model, project: project, tokens: tokens,
+                if rollout.parentID != nil, let own = rollout.threadID, let thread = payload?["thread_id"] as? String, thread != own {
+                    copiedRecords = true
+                    continue
+                }
+                let named = (payload?["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                records.append(CodexUsage(timestamp: stamp, model: named ?? model, project: project, tokens: tokens,
                                           dedupeKey: payload?["response_id"] as? String, provider: provider))
             case "event_msg":
                 guard (payload?["type"] as? String) == "token_count", let stamp = timestamp(object),
                       let info = payload?["info"] as? [String: Any], let tokens = tokens(info["last_token_usage"])
                 else { continue }
-                events.append(CodexUsage(timestamp: stamp, model: model, project: project, tokens: tokens, provider: provider))
+                events.append(CodexUsage(timestamp: stamp, model: model, project: project, tokens: tokens,
+                                         dedupeKey: eventKey(info), provider: provider))
             default:
                 continue
             }
         }
-        return records.isEmpty ? events : records
+        if records.isEmpty, !copiedRecords {
+            rollout.entries = events
+        } else {
+            let recorded = records.map(\.tokens)
+            rollout.entries = (copiedRecords ? [] : events.prefix(eventsBeforeRecords).filter { !recorded.contains($0.tokens) }) + records
+        }
+        return rollout
+    }
+
+    static let eventPrefix = "total:"
+
+    /// What tells one `token_count` event's turn from another's: the session's running total together with the turn's
+    /// own usage. Codex sends the event again, unchanged, whenever its rate limits move, and a turn that used any
+    /// tokens moves the total. nil where the event states no total, which cannot be told apart.
+    private static func eventKey(_ info: [String: Any]) -> String? {
+        guard let total = info["total_token_usage"] as? [String: Any], (JSON.number(total["total_tokens"]) ?? 0) > 0,
+              let last = info["last_token_usage"] as? [String: Any] else { return nil }
+        let fields = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "total_tokens"]
+        return eventPrefix + [total, last].flatMap { usage in fields.map { String(Int(JSON.number(usage[$0]) ?? 0)) } }.joined(separator: ",")
     }
 
     private static func timestamp(_ object: [String: Any]) -> Date? {
         (object["timestamp"] as? String).flatMap(DateParsing.iso8601)
     }
 
-    /// codex-rs `TokenUsage`: `input_tokens` counts the cached tokens too, and `reasoning_output_tokens` is part of
-    /// `output_tokens`, so the billed input is input minus cached and the output is taken whole.
+    /// codex-rs `TokenUsage`: `input_tokens` counts the cached tokens and the cache writes too, and
+    /// `reasoning_output_tokens` is part of `output_tokens`, so the plain input is what is left once both are taken
+    /// out and the output is taken whole.
     /// `cache_write_input_tokens` is carried into the cache-write bucket, which is billed only for the model
     /// families whose row publishes a write rate (GPT-5.6 and later) and costs nothing on every earlier row.
     static func tokens(_ value: Any?) -> TokenBreakdown? {
@@ -263,11 +345,13 @@ actor CodexCostScanner {
         let output = Int(JSON.number(usage["output_tokens"]) ?? 0)
         let write = Int(JSON.number(usage["cache_write_input_tokens"]) ?? 0)
         guard input > 0 || output > 0 || cached > 0 else { return nil }
-        return TokenBreakdown(input: max(0, input - cached), cacheWrite5m: max(0, write), cacheRead: min(max(0, cached), max(0, input)), output: max(0, output))
+        let read = min(max(0, cached), max(0, input))
+        let written = min(max(0, write), max(0, input) - read)
+        return TokenBreakdown(input: max(0, input) - read - written, cacheWrite5m: written, cacheRead: read, output: max(0, output))
     }
 
-    /// One entry per response id. A resumed session replays the turns it inherited, and the replay carries the
-    /// same response id, so the first of each wins.
+    /// One entry per turn. A resumed session replays the turns it inherited under the same response id, and an older
+    /// Codex repeats a turn's `token_count` event, so the first of each wins.
     static func dedupe(_ entries: [CodexUsage]) -> [CodexUsage] {
         var kept: [CodexUsage] = []
         var seen: Set<String> = []

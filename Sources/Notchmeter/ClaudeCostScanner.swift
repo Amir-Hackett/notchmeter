@@ -807,13 +807,14 @@ struct CostHistory: Sendable {
 
         /// True when `fresh`, the same day recomputed from what is on disk now, replaces this line on file although
         /// it costs less. A smaller total is otherwise a deleted transcript and never lowers the history. This is
-        /// the one case that is not: this line was priced in part at a family guess, and `fresh` counts every
-        /// token this line did, bucket by bucket and model by model, so nothing was deleted and the lower figure
-        /// is the same turns at a price that has since been published. `fresh` is then taken whole, its sources
-        /// with it. The models are checked as well as the buckets because a day can lose a transcript and then
+        /// the one case that is not: `fresh` counts every token this line did, bucket by bucket and model by model,
+        /// so nothing was deleted and the lower figure is the same turns at a corrected price. Rates are dated, so a
+        /// later price cut is not a correction and never reaches this. `fresh` is then taken whole, its sources
+        /// with it. Until 1.0 only a line priced at a family guess was replaced, which left the days Opus 5.6 was
+        /// first priced at Opus 5's row at that higher figure for good. The models are checked as well as the buckets because a day can lose a transcript and then
         /// gain more tokens than it lost on a cheaper model, which the buckets alone would read as a re-price.
         func isRepriced(by fresh: Record) -> Bool {
-            priceSources.contains(.family) && fresh.cost < cost - 0.0005 && fresh.tokens.covers(tokens)
+            fresh.cost < cost - 0.0005 && fresh.tokens.covers(tokens)
                 && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
         }
 
@@ -1007,7 +1008,7 @@ struct CostHistory: Sendable {
     }
 
     /// Appends the days whose totals moved (a smaller total than remembered is a deleted transcript and is not
-    /// written, unless it is a guessed day re-priced: `Record.isRepriced`), and the days whose lines were priced under a source the line on file does not name yet: a
+    /// written, unless it is the same turns re-priced: `Record.isRepriced`), and the days whose lines were priced under a source the line on file does not name yet: a
     /// catalog update re-prices what is still on disk, and the day then names both the source recorded for the
     /// lines since deleted and the one that priced the rest. A source already on file is not a change, so a day
     /// whose transcripts are half gone is not rewritten on every scan.

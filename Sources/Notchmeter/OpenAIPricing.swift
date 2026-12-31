@@ -30,11 +30,13 @@ struct OpenAIRates: Equatable, Sendable {
         self.longContextThreshold = longContext
     }
 
-    /// Codex's buckets as this app stores them: `input` is the input OpenAI did not serve from the prompt cache,
+    /// Codex's buckets as this app stores them: `input` is the input OpenAI neither served from the prompt cache nor wrote to it,
     /// `cacheRead` the part it did, `output` everything the model wrote (reasoning tokens are inside it), and the
     /// cache-write buckets hold Codex's `cache_write_input_tokens`.
+    /// The long-context threshold is on the whole prompt, which is the three input buckets together.
     func cost(_ tokens: TokenBreakdown) -> Double {
-        let isLong = longContextThreshold.map { tokens.input + tokens.cacheRead > $0 } ?? false
+        let prompt = tokens.input + tokens.cacheRead + tokens.cacheWrite5m + tokens.cacheWrite1h
+        let isLong = longContextThreshold.map { prompt > $0 } ?? false
         let onInput = isLong ? Self.longInputMultiplier : 1
         var total = (Double(tokens.input) * input + Double(tokens.cacheRead) * cachedInput) * onInput
         total += Double(tokens.cacheWrite5m + tokens.cacheWrite1h) * cacheWrite * onInput

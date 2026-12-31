@@ -54,6 +54,17 @@ import Testing
         #expect(summary.providers.first?.source == .localTranscripts)
     }
 
+    /// `--probe` prices every tool the app does, not Claude alone, and passes each one's own problem along.
+    @Test func theProbePricesEveryTool() async throws {
+        let day = CostHistory.Record(cost: 1.25, tokens: TokenBreakdown(input: 4000), byModel: [:], byProject: [:])
+        let (engine, home) = try makeEngine(cursorDays: [utc.startOfDay(for: now): day])
+        defer { try? FileManager.default.removeItem(at: home) }
+        let cost = await Probe.cost(engine: engine, statuses: [.cursor: .failed("signed out", cached: nil)], now: now, calendar: utc)
+        #expect(cost.providers.map(\.tool) == [.claude, .cursor])
+        #expect(abs(cost.today - 1.2775) < 1e-9)
+        #expect(cost.provider(.cursor)?.problem == "signed out")
+    }
+
     @Test func theTopFiguresAreEveryProviderAddedUp() async throws {
         let day = utc.startOfDay(for: now)
         let yesterday = utc.date(byAdding: .day, value: -1, to: day)!

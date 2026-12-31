@@ -2028,7 +2028,21 @@ enum Probe {
         RunLoop.main.run()
     }
 
-    /// One read per signed-in tool, the transcript scan, the drain log and the advice, as a report.
+    /// Every tool's spend, scanned as the running app does it (`UsageStore.refreshCost`): each tool that reports cost
+    /// from its own source, against the week and the 5-hour block the live Claude reading gives.
+    static func cost(engine: CostEngine, statuses: [ToolID: ToolStatus], now: Date = Date(), calendar: Calendar = .current) async -> CostSummary {
+        let claude = statuses[.claude]?.reading
+        let weekly = claude?.windows.first { $0.id == "seven_day" }
+        let session = claude?.windows.first { $0.id == "five_hour" }
+        let tools = Set(ToolID.allCases.filter(\.reportsCost))
+        let reads = tools.reduce(into: [ToolID: ProviderReadState]()) { reads, tool in
+            reads[tool] = ProviderReadState(readAt: statuses[tool]?.reading?.fetchedAt, problem: statuses[tool]?.problem)
+        }
+        return await engine.scan(tools: tools, reads: reads, now: now, weeklyResetsAt: weekly?.resetsAt, weeklyUsed: weekly?.usedFraction,
+                                 sessionResetsAt: session?.resetsAt, sessionUsed: session?.usedFraction, calendar: calendar)
+    }
+
+    /// One read per signed-in tool, the cost scan, the drain log and the advice, as a report.
     static func gather(verbose: Bool = false, history: Bool = false) async -> UsageReport {
         var readings: [UsageReading] = []
         var statuses: [ToolID: ToolStatus] = [:]
@@ -2073,12 +2087,10 @@ enum Probe {
             accounts.append(UsageReport.Account(tool: account.tool, id: account.id, name: name, status: status))
             if verbose { emit("\(account.tool.displayName) \(name): \(describe(status))") }
         }
-        if verbose { emit("Claude Code cost: pricing local transcripts…") }
+        if verbose { emit("Cost: pricing what each tool has written on this Mac…") }
         let claude = readings.first { $0.tool == .claude }
-        let weekly = claude?.windows.first { $0.id == "seven_day" }
-        let session = claude?.windows.first { $0.id == "five_hour" }
-        let scanner = ClaudeCostScanner()
-        let cost = await scanner.scan(weeklyResetsAt: weekly?.resetsAt, weeklyUsed: weekly?.usedFraction, sessionResetsAt: session?.resetsAt, sessionUsed: session?.usedFraction)
+        let engine = CostEngine()
+        let cost = await Self.cost(engine: engine, statuses: statuses)
         let now = Date()
         let samples = DrainLog().load(now: now)
         var drains: [DrainLog.Key: Drain] = [:]
@@ -2102,7 +2114,7 @@ enum Probe {
         context.metering = cost.sessionMetering
         let advice = Advisor.advise(context)
         return UsageReport(tools: statuses, cost: cost, advice: advice, drains: drains, runOuts: runOuts, accounts: accounts,
-                           history: history ? scanner.history?.load() : nil, now: now)
+                           history: history ? engine.claude.history?.load() : nil, now: now)
     }
 
     /// Unbuffered so lines survive even if the process is killed mid-way.
