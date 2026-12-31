@@ -688,6 +688,9 @@ final class UsageStore {
 
     func setScreenCaptured(_ captured: Bool) {
         if screenCaptured != captured { screenCaptured = captured }
+        // The line leaves the panel with this, and its own watch with it (`watchStarAsk`), so it is ended here: it must
+        // not come back when the sharing stops.
+        if captured, starAskPanel != nil { starAskPanel = nil }
     }
 
     func setFooterNote(_ note: String?) {

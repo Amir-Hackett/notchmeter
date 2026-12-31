@@ -166,6 +166,19 @@ import Testing
         }
     }
 
+    /// With the privacy switch on, the share is told to the store before the line's own watch has looked again.
+    @Test func itDoesNotComeBackWhenTheSharingStops() async throws {
+        try await withStore("stopped") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            store.panelOpens(panel, cause: .click)
+            #expect(store.showsStarAsk(on: panel))
+            store.setScreenCaptured(true)
+            #expect(!store.showsStarAsk(on: panel))
+            store.setScreenCaptured(false)
+            #expect(!store.showsStarAsk(on: panel))
+        }
+    }
+
     /// The page and nothing more: no query, no referrer to tell one click from another.
     @Test func itOpensTheRepositorysPage() {
         #expect(AppInfo.repositoryURL.absoluteString == "https://github.com/Amir-Hackett/notchmeter")
