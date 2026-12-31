@@ -888,10 +888,11 @@ struct CostHistory: Sendable {
         /// One turn that finished late is told from those (`Turns.holds`); two between one scan and the next are not,
         /// and that day keeps the larger figure: where the two cannot be told apart, nothing is lowered.
         ///
-        /// A line written before 0.9.42 has no seal, and two things stand in for it. `fresh` counts every token this
-        /// line did, bucket by bucket and model by model; and the two were priced under different tables, or this line
-        /// at a family guess. A line there that names no table holds the vendor's own dollars, or a still older build
-        /// wrote it, and is never lowered.
+        /// A line written before 0.9.42 has no seal, so it is lowered only where the figure is known to be wrong: it was
+        /// priced at a family guess, or it names a model those builds priced at another's row (`mispriced`) and was
+        /// priced under other tables than `fresh`. `fresh` has to count every token it did as well, bucket by bucket and
+        /// model by model. A line that names no table holds the vendor's own dollars, or a still older build wrote it,
+        /// and is never lowered.
         ///
         /// Either way a guess never corrects a published row, and a model this line priced has to have a price still.
         /// Rates are dated, so a later price cut is not a correction and never reaches this. `fresh` is then taken
@@ -904,9 +905,16 @@ struct CostHistory: Sendable {
             else { return false }
             if let seal { return fresh.turns.holds(seal) }
             return !priceSources.isEmpty && !fresh.priceSources.isEmpty
-                && (guessed || priceSources != fresh.priceSources)
+                && (guessed || (priceSources != fresh.priceSources && namesAMispricedModel))
                 && fresh.tokens.covers(tokens)
                 && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
+        }
+
+        /// The models that had no row of their own before 0.9.42, and were priced at Opus 5's and Sonnet 5's.
+        static let mispriced = ["claude-opus-5-6", "claude-sonnet-5-6"]
+
+        private var namesAMispricedModel: Bool {
+            byModelTokens.keys.contains { id in Self.mispriced.contains { ModelPricing.normalize(id).hasPrefix($0) } }
         }
 
         /// True when `fresh` is this line's turns and one more, at a time its seal already covers. That turn can cost too

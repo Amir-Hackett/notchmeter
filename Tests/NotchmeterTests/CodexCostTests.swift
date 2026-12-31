@@ -495,7 +495,8 @@ import Testing
     }
 
     /// The rule under the test above, on its own: a lower recomputed day replaces the line on file only when it still
-    /// counts all of that line's tokens, in every bucket and for every model, and was priced under another table.
+    /// counts all of that line's tokens, in every bucket and for every model, and the line's price is known to be wrong:
+    /// a guess, or another table's price for a model that table had no row for.
     @Test func aLowerDayReplacesTheLineOnFileOnlyWhenNothingIsMissing() {
         func day(_ cost: Double, input: Int, models: [String: Int], sources: Set<PriceSource>) -> CostHistory.Record {
             CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: [:], byProject: [:], byModelTokens: models, priceSources: sources)
@@ -508,26 +509,31 @@ import Testing
         #expect(!guessed.isRepriced(by: day(0.1, input: 150_000, models: ["codex-auto-review": 150_000], sources: [built])))
         // As many tokens, on another model: the guessed rollout was deleted and a cheaper one written since.
         #expect(!guessed.isRepriced(by: day(0.03, input: 300_000, models: ["gpt-6-luna": 300_000], sources: [built])))
-        // A line priced at a published row that was the wrong one is corrected too, on the same terms.
+        // A line priced at a published row that was the wrong one is corrected too, on the same terms, for the two
+        // models that is known of. On any other a fast turn may have gone, and more standard ones come.
         let older = PriceSource.builtIn("2026-08-01"), listed = PriceSource.catalog("2026-08-15")
-        let exact = day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [older])
-        #expect(!exact.isRepriced(by: day(0.1, input: 150_000, models: ["gpt-6.2-sol": 150_000], sources: [built])))
-        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])))
-        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [older, listed])))
+        #expect(!day(0.4, input: 200_000, models: ["claude-opus-5": 200_000], sources: [older])
+            .isRepriced(by: day(0.1, input: 220_000, models: ["claude-opus-5": 220_000], sources: [built])))
+        #expect(day(0.4, input: 200_000, models: ["us.anthropic.claude-sonnet-5-6-v1:0": 150_000, "claude-opus-5": 50_000], sources: [older])
+            .isRepriced(by: day(0.1, input: 200_000, models: ["us.anthropic.claude-sonnet-5-6-v1:0": 150_000, "claude-opus-5": 50_000], sources: [built])))
+        let exact = day(0.4, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [older])
+        #expect(!exact.isRepriced(by: day(0.1, input: 150_000, models: ["claude-opus-5-6": 150_000], sources: [built])))
+        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [built])))
+        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [older, listed])))
         // An older build that knew the new table but kept the larger figure left both names on the line.
-        #expect(day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [older, listed])
-            .isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [listed])))
+        #expect(day(0.4, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [older, listed])
+            .isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [listed])))
         // Under one table the same turns cost the same, so these are others: a fast turn went, more standard ones came.
-        #expect(!exact.isRepriced(by: day(0.1, input: 220_000, models: ["gpt-6.2-sol": 220_000], sources: [older])))
+        #expect(!exact.isRepriced(by: day(0.1, input: 220_000, models: ["claude-opus-5-6": 220_000], sources: [older])))
         // A table that is no longer there to read leaves a guess, and a guess corrects nothing.
-        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [.family])))
+        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [.family])))
         // A higher figure is not this rule's business; the ordinary larger-wins rule takes it.
         #expect(!guessed.isRepriced(by: day(0.5, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
         // A model with a price on file that has none now is a price lost, not one corrected.
-        var both = exact, lost = day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])
-        both.byModel = ["gpt-6.2-sol": 0.4]
+        var both = exact, lost = day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [built])
+        both.byModel = ["claude-opus-5-6": 0.4]
         #expect(!both.isRepriced(by: lost))
-        lost.byModel = ["gpt-6.2-sol": 0.1]
+        lost.byModel = ["claude-opus-5-6": 0.1]
         #expect(both.isRepriced(by: lost))
     }
 
