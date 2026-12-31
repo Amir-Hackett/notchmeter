@@ -110,7 +110,9 @@ private func utc(_ text: String) -> Date { DateParsing.iso8601(text)! }
         // lines as it does for Claude Code's; with no catalog applied that is this build's own table.
         #expect(anthropic.source == .builtIn(ModelPricing.snapshotDate))
         let openai = OpenCodePricing.price(turn(at: date, provider: "openai", model: "gpt-5.3-codex", input: 1_000_000, cost: 0))
-        #expect(openai == .init(cost: 1.75, basis: .openAIList, source: .builtIn(OpenAIPricing.snapshotDate)))
+        let rate = OpenAIPricing.table["gpt-5.3-codex"]?.key(for: "gpt-5.3-codex")
+        #expect(rate != nil)
+        #expect(openai == .init(cost: 1.75, basis: .openAIList, source: .builtIn(OpenAIPricing.snapshotDate), rate: rate))
     }
 
     @Test func zenRecordsItsOwnPriceEvenAtZero() {

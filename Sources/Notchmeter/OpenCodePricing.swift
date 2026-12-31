@@ -175,6 +175,8 @@ enum OpenCodePricing {
         /// Where a list rate came from (rule 3), for the Cost card's price line; nil on the other rules, whose
         /// figure is the Go page's or OpenCode's own and no table's.
         var source: PriceSource? = nil
+        /// That rate, named on its model (`CostHistory.Record.rates`).
+        var rate: String? = nil
 
         static let unpriced = Priced(cost: nil, basis: nil)
     }
@@ -192,11 +194,11 @@ enum OpenCodePricing {
         switch provider {
         case "anthropic":
             if let model = usage.modelID, let priced = ModelPricing.resolve(model, at: usage.timestamp) {
-                return Priced(cost: priced.rates.cost(usage.tokens), basis: .anthropicList, source: priced.source)
+                return Priced(cost: priced.rates.cost(usage.tokens), basis: .anthropicList, source: priced.source, rate: priced.rates.key(for: model))
             }
         case "openai":
             if let model = usage.modelID, let priced = OpenAIPricing.estimate(model, at: usage.timestamp) {
-                return Priced(cost: priced.rates.cost(usage.tokens), basis: .openAIList, source: priced.source)
+                return Priced(cost: priced.rates.cost(usage.tokens), basis: .openAIList, source: priced.source, rate: priced.rates.key(for: model))
             }
         default:
             break

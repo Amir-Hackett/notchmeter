@@ -60,6 +60,7 @@ actor OpenCodeCostScanner {
             // A turn priced at a list rate names its table (rule 3), so the Cost card's price line covers OpenCode's
             // lines as it does Claude Code's and Codex's; the Go page's and OpenCode's own figures are no table's.
             if let source = priced.source { record.priceSources.insert(source) }
+            if let rate = priced.rate { record.rates.insert(rate) }
             if let model = turn.modelID {
                 record.byModel[model, default: 0] += cost
                 record.byModelTokens[model, default: 0] += turn.tokens.total

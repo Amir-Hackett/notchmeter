@@ -68,6 +68,32 @@ import Testing
         #expect(CostHistory.parse(dated, tool: .claude, calendar: Self.utc).values.first?.priceSources == [built, .family])
     }
 
+    /// The case that goes through every layer: a day of transcripts priced at an override, the override corrected
+    /// under the same name, and the file. A day saved without rates goes by its tables' names, as it did.
+    @Test func aCorrectedOverrideLowersTheSavedDayAndTheFileKeepsItsRates() async throws {
+        let dir = try Self.directory("history-rates")
+        defer { try? FileManager.default.removeItem(at: dir); ModelPricing.overrides = [:] }
+        let projects = dir.appendingPathComponent("projects/-Users-x-app")
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        let now = DateParsing.iso8601("2026-09-20T15:00:00Z")!
+        let day = Self.utc.startOfDay(for: now)
+        try Data(#"{"type":"assistant","timestamp":"2026-09-20T10:00:00.000Z","requestId":"r","message":{"id":"m","model":"claude-opus-5","usage":{"input_tokens":1000000,"output_tokens":1}}}"#.utf8)
+            .write(to: projects.appendingPathComponent("s.jsonl"))
+        let history = CostHistory(url: dir.appendingPathComponent("daily.jsonl"), tool: .claude)
+        let scanner = ClaudeCostScanner(roots: [dir.appendingPathComponent("projects")], cacheURL: nil, history: history)
+        func saved(at input: Double) async -> CostHistory.Record? {
+            ModelPricing.overrides = ["claude-opus-5": ModelRates(input: input, output: 0)]
+            _ = await scanner.scan(now: now, calendar: Self.utc)
+            return history.load(calendar: Self.utc)[day]
+        }
+        let wrong = await saved(at: 4), right = await saved(at: 2)
+        #expect(wrong?.cost == 4)
+        #expect(wrong?.rates.count == 1)
+        #expect(right?.cost == 2)
+        #expect(right?.priceSources == [.overrides])
+        #expect(right?.rates.count == 1 && right?.rates != wrong?.rates)
+    }
+
     /// The file exists but cannot be opened for writing. The days already in it must survive; the new ones may wait.
     @Test func anAppendThatCannotOpenTheFileLeavesTheHistoryAlone() throws {
         let fm = FileManager.default

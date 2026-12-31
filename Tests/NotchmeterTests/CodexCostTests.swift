@@ -61,13 +61,14 @@ import Testing
         #expect(abs(priced(jsonl).cost - 0.0469) < 1e-9)
     }
 
-    /// A cache write is carried through the parse and costs nothing on a row that publishes no write rate, which
-    /// is every row before GPT-5.6.
-    @Test func aCacheWriteIsCarriedAndCostsNothingBeforeGPT56() {
+    /// A cache write is carried through the parse, and on a row that publishes no write rate, which is every row
+    /// before GPT-5.6, writing adds no charge: the tokens are billed as the input they are.
+    @Test func aCacheWriteIsBilledAsInputBeforeGPT56() {
         let jsonl = [turnContext(model: "gpt-5.3-codex"), record("resp_a", input: 51_000, cached: 0, output: 0, write: 50_000)].joined(separator: "\n")
         let result = priced(jsonl)
         #expect(result.entries.first?.tokens.cacheWrite5m == 50_000)
-        #expect(abs(result.cost - 0.00175) < 1e-9)
+        // 51,000 x $1.75, per million.
+        #expect(abs(result.cost - 0.08925) < 1e-9)
     }
 
     /// From GPT-5.6 the same write is billed, at the rate that row publishes.
@@ -513,6 +514,22 @@ import Testing
         #expect(!both.isRepriced(by: lost))
         lost.byModel = ["gpt-6.2-sol": 0.1]
         #expect(both.isRepriced(by: lost))
+    }
+
+    /// A table can be corrected and keep its name, as an override does, so a line that knows its rates goes by them.
+    @Test func aRateCorrectedUnderTheSameNameReachesASavedDay() {
+        func day(_ cost: Double, input: Int, rates: Set<String>, source: PriceSource = .overrides) -> CostHistory.Record {
+            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: ["m": cost], byProject: [:], byModelTokens: ["m": input],
+                               priceSources: [source], rates: rates)
+        }
+        let four = OpenAIRates(input: 4, output: 20).key(for: "m"), two = OpenAIRates(input: 2, output: 20).key(for: "m")
+        #expect(four != two && four != OpenAIRates(input: 4, output: 20).key(for: "n"))
+        let saved = day(4, input: 1_000_000, rates: [four])
+        #expect(saved.isRepriced(by: day(2, input: 1_000_000, rates: [two])))
+        #expect(!saved.isRepriced(by: day(2, input: 900_000, rates: [two])))
+        // The same rates, or fewer of them, are the same prices: a lower figure is other turns, under any name.
+        #expect(!day(4, input: 1_000_000, rates: [four, two]).isRepriced(by: day(2, input: 1_100_000, rates: [two])))
+        #expect(!saved.isRepriced(by: day(2, input: 1_100_000, rates: [four], source: .catalog("2026-08-15"))))
     }
 
     /// A vendor's own dollars name no table, so nothing here can call them wrong. A day of Cursor calls can state a

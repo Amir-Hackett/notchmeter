@@ -269,8 +269,8 @@ import Testing
         let superseded = dir.appendingPathComponent("claude-usage-cache-v4.json")
         try Data("{}".utf8).write(to: superseded)
         let cacheName = try #require(ClaudeCostScanner.defaultCacheURL()).lastPathComponent
-        let currentCacheName = "claude-usage-cache-v6.json"
-        #expect(cacheName == currentCacheName, "0.8.0 changed the dedupe key and 0.9.0 added the price source to every bucket, so the version moved on twice and older digests re-parse")
+        let currentCacheName = "claude-usage-cache-v7.json"
+        #expect(cacheName == currentCacheName, "0.8.0 changed the dedupe key, 0.9.0 added the price source to every bucket and 1.0 the rate, so the version moved on three times and older digests re-parse")
         let cacheURL = dir.appendingPathComponent(cacheName)
         let scanner = ClaudeCostScanner(roots: [dir], cacheURL: cacheURL, history: nil)
         let first = await scanner.scan(now: now)

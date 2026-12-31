@@ -185,7 +185,7 @@ actor CodexCostScanner {
         for entry in entries {
             let day = calendar.startOfDay(for: entry.timestamp)
             var record = days[day] ?? CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])
-            let cost = price(entry, unpriced: &unpriced, sources: &record.priceSources)
+            let cost = price(entry, unpriced: &unpriced, sources: &record.priceSources, rates: &record.rates)
             if entry.model == nil { unmodelled += 1 }
             record.cost += cost
             record.tokens += entry.tokens
@@ -207,15 +207,17 @@ actor CodexCostScanner {
     /// published row. A turn with no model id at all contributes nothing, and so does an unlisted id on a rollout
     /// whose provider is not OpenAI (a local model, say), which is named on the card as it always was.
     static func price(_ entry: CodexUsage, unpriced: inout Set<String>) -> Double {
-        var sources: Set<PriceSource> = []
-        return price(entry, unpriced: &unpriced, sources: &sources)
+        var sources: Set<PriceSource> = [], rates: Set<String> = []
+        return price(entry, unpriced: &unpriced, sources: &sources, rates: &rates)
     }
 
-    /// The same, recording where the list price came from in `sources`; an unpriced turn names none.
-    static func price(_ entry: CodexUsage, unpriced: inout Set<String>, sources: inout Set<PriceSource>) -> Double {
+    /// The same, recording where the list price came from in `sources` and the price in `rates`; an unpriced turn
+    /// names neither.
+    static func price(_ entry: CodexUsage, unpriced: inout Set<String>, sources: inout Set<PriceSource>, rates: inout Set<String>) -> Double {
         let lookup = entry.isOpenAI ? OpenAIPricing.estimate : OpenAIPricing.resolve
         if let model = entry.model, let priced = lookup(model, entry.timestamp) {
             sources.insert(priced.source)
+            rates.insert(priced.rates.key(for: model))
             return priced.rates.cost(entry.tokens)
         }
         if let model = entry.model, !model.isEmpty { unpriced.insert(model) }
@@ -368,8 +370,8 @@ actor CodexCostScanner {
     /// codex-rs `TokenUsage`: `input_tokens` counts the cached tokens and the cache writes too, and
     /// `reasoning_output_tokens` is part of `output_tokens`, so the plain input is what is left once both are taken
     /// out and the output is taken whole.
-    /// `cache_write_input_tokens` is carried into the cache-write bucket, which is billed only for the model
-    /// families whose row publishes a write rate (GPT-5.6 and later) and costs nothing on every earlier row.
+    /// `cache_write_input_tokens` is carried into the cache-write bucket, which is billed at the write rate of the
+    /// model families whose row publishes one (GPT-5.6 and later) and as plain input on every earlier row.
     static func tokens(_ value: Any?) -> TokenBreakdown? {
         guard let usage = value as? [String: Any] else { return nil }
         let input = Int(JSON.number(usage["input_tokens"]) ?? 0)

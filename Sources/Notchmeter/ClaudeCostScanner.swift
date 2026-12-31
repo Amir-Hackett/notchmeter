@@ -283,6 +283,8 @@ struct FileDigest: Codable, Equatable, Sendable {
         var byProjectTokens: [String: Int] = [:]
         /// The list prices the bucket's lines were priced under; a line with its own `costUSD` adds none.
         var priceSources: Set<PriceSource> = []
+        /// Those prices themselves, each named on its model (`CostHistory.Record.rates`).
+        var rates: Set<String> = []
     }
 
     static let bucketSeconds: TimeInterval = 900
@@ -302,7 +304,7 @@ struct FileDigest: Codable, Equatable, Sendable {
         var digest = FileDigest()
         for entry in entries {
             var bucket = digest.buckets[index(of: entry.timestamp)] ?? Bucket()
-            let cost = ClaudeCostScanner.price(entry, unpriced: &digest.unpriced, sources: &bucket.priceSources)
+            let cost = ClaudeCostScanner.price(entry, unpriced: &digest.unpriced, sources: &bucket.priceSources, rates: &bucket.rates)
             bucket.cost += cost
             bucket.tokens += entry.tokens
             if let model = entry.model {
@@ -364,9 +366,9 @@ actor ClaudeCostScanner {
     /// its repository, which changes the per-project digest of every file a worktree wrote. v5 (0.8.0) groups a
     /// response's lines by message id alone, which changes every digest built from a Cowork transcript. v6 (0.9.0)
     /// records the price source of every priced line in its bucket, which a v5 digest does not carry and the same
-    /// pricing fingerprint would otherwise have kept.
+    /// pricing fingerprint would otherwise have kept. v7 (1.0) records the rate beside it.
     static func defaultCacheURL() -> URL? {
-        Paths.caches.appendingPathComponent("\(cachePrefix)-v6.json")
+        Paths.caches.appendingPathComponent("\(cachePrefix)-v7.json")
     }
 
     private func loadCacheIfNeeded() {
@@ -637,17 +639,18 @@ actor ClaudeCostScanner {
     /// residency multiplier, plus the per-request web-search fee, which is never multiplied. The list price is the
     /// one in force when the line was written, which differs from today's only where the catalog updated a rate.
     static func price(_ entry: UsageEntry, unpriced: inout Set<String>) -> Double {
-        var sources: Set<PriceSource> = []
-        return price(entry, unpriced: &unpriced, sources: &sources)
+        var sources: Set<PriceSource> = [], rates: Set<String> = []
+        return price(entry, unpriced: &unpriced, sources: &sources, rates: &rates)
     }
 
-    /// The same, recording where the list price came from in `sources`. A line with its own `costUSD` names no
-    /// source, since no list price touched it; a line no table prices names none either, and is named unpriced.
-    static func price(_ entry: UsageEntry, unpriced: inout Set<String>, sources: inout Set<PriceSource>) -> Double {
+    /// The same, recording where the list price came from in `sources` and the price in `rates`. A line with its own
+    /// `costUSD` names neither, since no list price touched it; nor does a line no table prices, which is named unpriced.
+    static func price(_ entry: UsageEntry, unpriced: inout Set<String>, sources: inout Set<PriceSource>, rates: inout Set<String>) -> Double {
         if let explicit = entry.costUSD { return explicit }
         let searches = Double(entry.webSearches) * ModelPricing.webSearchRequest
         if let model = entry.model, let priced = ModelPricing.resolve(model, speed: entry.speed, at: entry.timestamp) {
             sources.insert(priced.source)
+            rates.insert(priced.rates.key(for: model))
             return priced.rates.cost(entry.tokens) * ModelPricing.residencyMultiplier(inferenceGeo: entry.inferenceGeo) + searches
         }
         if let model = entry.model { unpriced.insert(model) }
@@ -679,6 +682,7 @@ actor ClaudeCostScanner {
                 record.byProjectTokens.merge(bucket.byProjectTokens, uniquingKeysWith: +)
                 record.byProject.merge(bucket.byProject, uniquingKeysWith: +)
                 record.priceSources.formUnion(bucket.priceSources)
+                record.rates.formUnion(bucket.rates)
                 days[day] = record
             }
         }
@@ -800,10 +804,13 @@ struct CostHistory: Sendable {
         /// The list prices the day's lines were priced under (PriceSource), kept so a range can still name them
         /// once the transcripts are gone. Empty on a line an older build wrote, which then names none.
         var priceSources: Set<PriceSource>
+        /// The rates behind `cost`, each a digest of a model and its price (`ModelRates.key`). A table can be corrected
+        /// and keep its name, an override above all, which only this tells. Empty on a line written before 1.0.
+        var rates: Set<String>
 
         init(cost: Double, tokens: TokenBreakdown, byModel: [String: Double], byProject: [String: Double],
              byModelTokens: [String: Int] = [:], byProjectTokens: [String: Int] = [:], sessionTokensPerPercent: Double? = nil,
-             priceSources: Set<PriceSource> = []) {
+             priceSources: Set<PriceSource> = [], rates: Set<String> = []) {
             self.cost = cost
             self.tokens = tokens
             self.byModel = byModel
@@ -812,6 +819,7 @@ struct CostHistory: Sendable {
             self.byProjectTokens = byProjectTokens
             self.sessionTokensPerPercent = sessionTokensPerPercent
             self.priceSources = priceSources
+            self.rates = rates
         }
 
         var topModel: String? {
@@ -826,19 +834,21 @@ struct CostHistory: Sendable {
         /// prices every model this line priced. The models are checked as well as the buckets because a day can lose
         /// a transcript and then gain more tokens than it lost on a cheaper model.
         ///
-        /// And the price moved: the two were priced under different tables, or this line at a family guess. Under
-        /// one table the same turns cost the same, so a lower figure there is other turns, whatever the tokens say (a
-        /// fast turn deleted, more standard ones written since). A guess never corrects a published row. A line that
-        /// names no table holds the vendor's own dollars (Cursor's), or an older build wrote it, and is never lowered.
+        /// And the price moved: `fresh` was priced at a rate this line was not. At the same rates the same turns cost
+        /// the same, so a lower figure there is other turns, whatever the tokens say (a fast turn deleted, more
+        /// standard ones written since). A line from before 1.0 names no rates, and the tables' names stand in: they
+        /// differ, or this line was a family guess. A guess never corrects a published row. A line that names no table
+        /// holds the vendor's own dollars (Cursor's), or an older build wrote it, and is never lowered.
         ///
         /// Rates are dated, so a later price cut is not a correction and never reaches this. `fresh` is then taken
         /// whole, its sources with it. Until 1.0 only a line priced at a family guess was replaced, which left the
         /// days Opus 5.6 was first priced at Opus 5's row at that higher figure for good.
         func isRepriced(by fresh: Record) -> Bool {
             let guessed = priceSources.contains(.family)
-            return fresh.cost < cost - 0.0005
+            let moved = rates.isEmpty || fresh.rates.isEmpty ? guessed || priceSources != fresh.priceSources : !fresh.rates.isSubset(of: rates)
+            return fresh.cost < cost - 0.0005 && moved
                 && !priceSources.isEmpty && !fresh.priceSources.isEmpty
-                && (guessed || (priceSources != fresh.priceSources && !fresh.priceSources.contains(.family)))
+                && (guessed || !fresh.priceSources.contains(.family))
                 && fresh.tokens.covers(tokens)
                 && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
                 && byModel.allSatisfy { $0.value <= 0 || (fresh.byModel[$0.key] ?? 0) > 0 }
@@ -853,11 +863,12 @@ struct CostHistory: Sendable {
             byProjectTokens.merge(other.byProjectTokens, uniquingKeysWith: +)
             sessionTokensPerPercent = sessionTokensPerPercent ?? other.sessionTokensPerPercent
             priceSources.formUnion(other.priceSources)
+            rates.formUnion(other.rates)
         }
     }
 
-    /// The token maps and the price sources are written only where they are non-empty, so a line an older build
-    /// wrote still reads. The sources are written in key order, so the same day writes the same bytes.
+    /// The token maps, the price sources and the rates are written only where they are non-empty, so a line an older
+    /// build wrote still reads. The sources and the rates are written in order, so the same day writes the same bytes.
     private struct Line: Codable {
         let day: String
         let tool: String
@@ -869,6 +880,7 @@ struct CostHistory: Sendable {
         var byProjectTokens: [String: Int]?
         var sessionTokensPerPercent: Double?
         var priceSources: [PriceSource]?
+        var rates: [String]?
 
         init(day: String, tool: String, record: Record) {
             self.day = day
@@ -881,6 +893,7 @@ struct CostHistory: Sendable {
             self.byProjectTokens = record.byProjectTokens.isEmpty ? nil : record.byProjectTokens
             self.sessionTokensPerPercent = record.sessionTokensPerPercent
             self.priceSources = record.priceSources.isEmpty ? nil : record.priceSources.sorted { $0.key < $1.key }
+            self.rates = record.rates.isEmpty ? nil : record.rates.sorted()
         }
     }
 
@@ -1028,7 +1041,7 @@ struct CostHistory: Sendable {
             result[day] = Record(cost: parsed.cost, tokens: parsed.tokens, byModel: parsed.byModel, byProject: parsed.byProject,
                                  byModelTokens: parsed.byModelTokens ?? [:], byProjectTokens: parsed.byProjectTokens ?? [:],
                                  sessionTokensPerPercent: parsed.sessionTokensPerPercent ?? result[day]?.sessionTokensPerPercent,
-                                 priceSources: Set(parsed.priceSources ?? []))
+                                 priceSources: Set(parsed.priceSources ?? []), rates: Set(parsed.rates ?? []))
         }
         return result
     }
@@ -1051,7 +1064,8 @@ struct CostHistory: Sendable {
             var record = record
             if !repriced, let known = existing[day], known.cost > record.cost {
                 // The larger figure is the line on file, priced when every transcript was still there; the lines
-                // still here were priced now, so both sets of sources priced the day.
+                // still here were priced now, so both sets of sources priced the day. Its rates stay the ones behind
+                // the figure that is kept.
                 let priced = record.priceSources
                 record = known
                 record.priceSources.formUnion(priced)
