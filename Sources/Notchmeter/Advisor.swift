@@ -63,6 +63,15 @@ struct ExtraUsageRise: Equatable, Sendable {
 /// rule is a pure function of the current readings and the cost summary, so it can be pinned by a test. The
 /// combined list is sorted by priority, capped at three, and empty when there is nothing worth saying.
 enum Advisor {
+    /// A login beside the one a tool uses by itself. `reading` carries the vendor's own window ids; `tagged` the
+    /// same windows as they are known outside it (AccountWindows), which is what the drain log's keys name.
+    struct Account {
+        let id: String
+        let name: String
+        let reading: UsageReading
+        let tagged: UsageReading
+    }
+
     struct Context {
         /// Readings of the visible tools, in the user's tool order: the live ones and the cached reading a
         /// rate-limit wait keeps on screen; a stale reading kept beside a fault is not one (`UsageStore.readyReadings`).
@@ -85,6 +94,10 @@ enum Advisor {
         var extraUsageRise: ExtraUsageRise? = nil
         /// The peak window that applies to a tool.
         var peakHours: [ToolID: PeakHours] = [:]
+        /// The other logins of the tools above that have a reading to steer by (ToolAccounts.swift). Apart from
+        /// `readings`, because every rule that weighs one window of a tool against another would otherwise weigh two
+        /// people's plans against each other.
+        var accounts: [Account] = []
         /// Tools whose session stopped on a rate limit or waits on quota, per the hook.
         var limitHitTools: Set<ToolID> = []
         /// Tools whose endpoint is answering server errors, so the wait line points at the status page.
@@ -134,7 +147,8 @@ enum Advisor {
 
     static func advise(_ context: Context) -> [Advice] {
         let runOuts = runOut(context)
-        let alreadyRouted = Set(runOuts.compactMap(\.tool))
+        // Another login's window running out says nothing of the tool's own.
+        let alreadyRouted = Set(runOut(context, readings: context.readings).compactMap(\.tool))
         // A model already used up is the one line that says what to do now, so it goes ahead of the forecasts,
         // which say what may happen later; a model nearly out keeps its place among the other moves.
         let routing = modelRouting(context)
@@ -145,6 +159,7 @@ enum Advisor {
             + limitHit(context)
             + limitReset(context)
             + budget(context)
+            + otherAccount(context)
             + routing.filter { $0.priority != .danger }
             + waitForReset(context)
             + resetCredits(context)
@@ -195,8 +210,12 @@ enum Advisor {
 
     /// Every window behind pace with a run-out time, soonest first, each pointing at the tool with the most room.
     static func runOut(_ context: Context) -> [Advice] {
+        runOut(context, readings: context.readings + context.accounts.map(\.tagged))
+    }
+
+    private static func runOut(_ context: Context, readings: [UsageReading]) -> [Advice] {
         var found: [(eta: TimeInterval, advice: Advice)] = []
-        for reading in context.readings {
+        for reading in readings {
             let headroom = headroomSuffix(besides: reading.tool, in: context)
             for window in reading.windows where !window.isComparison {
                 guard let eta = secondsToRunOut(window, tool: reading.tool, context: context),
@@ -361,12 +380,46 @@ enum Advisor {
         return L(" %@ counts about 30%% more tokens for the same text.", newer)
     }
 
+    /// One login of a tool nearly out while another of the same tool has room: the figure, and no instruction. Which
+    /// account a piece of work may be done on is the reader's to know. The window named is the other login's tightest,
+    /// so the room said is room there is.
+    static func otherAccount(_ context: Context) -> [Advice] {
+        ToolAccount.tools.compactMap { tool in
+            guard let hot = logins(of: tool, in: context).first(where: { ($0.tightest.usedFraction ?? 0) >= modelNearlyOut }),
+                  let other = roomyLogin(of: tool, besides: hot.id, in: context) else { return nil }
+            return Advice(id: "account/\(tool.rawValue)/\(other.id ?? "main")", tool: tool, priority: .warn, symbol: "person.2",
+                          text: L("%1$@ has %2$ld%% of its %3$@ left.", other.name, percent(left(of: other.tightest)), name(other.tightest)))
+        }
+    }
+
+    /// A tool's logins with a tool-wide limit to weigh, its own first, each with the most used of them. The spend
+    /// limit counts though a status line gives it no period: a login that has used it up has no room, whatever its
+    /// week says. Extra usage does not, being what comes on top of the limits.
+    private static func logins(of tool: ToolID, in context: Context) -> [(id: String?, name: String, paid: Bool, tightest: LimitWindow)] {
+        let accounts = context.accounts.filter { $0.reading.tool == tool }
+        guard !accounts.isEmpty else { return [] }
+        let own = context.readings.filter { $0.tool == tool }.map { (id: String?.none, name: L("%@ main login", tool.displayName), reading: $0) }
+        let all = own + accounts.map { (id: String?.some($0.id), name: "\(tool.displayName) \($0.name)", reading: $0.reading) }
+        return all.compactMap { login in
+            let limits = login.reading.windows.filter { $0.usedFraction != nil && $0.model == nil && ($0.periodDuration != nil || $0.id == "spend_limit") && !$0.isComparison }
+            guard let tightest = limits.max(by: { ($0.usedFraction ?? 0) < ($1.usedFraction ?? 0) }) else { return nil }
+            return (login.id, login.name, login.reading.isPaid, tightest)
+        }
+    }
+
+    /// The other login with the most room in its tightest window, when that is room enough to move to.
+    private static func roomyLogin(of tool: ToolID, besides id: String?, in context: Context) -> (id: String?, name: String, paid: Bool, tightest: LimitWindow)? {
+        logins(of: tool, in: context).filter { $0.id != id && $0.paid && left(of: $0.tightest) >= modelHeadroom }
+            .max { left(of: $0.tightest) < left(of: $1.tightest) }
+    }
+
     /// A window that is out or behind pace, resetting within the hour, while no other tool has room: waiting beats
     /// switching. Said once per tool for the soonest reset; it points at the status page while the tool's endpoint
     /// is answering server errors.
     static func waitForReset(_ context: Context) -> [Advice] {
         context.readings.compactMap { reading in
-            guard headroom(besides: reading.tool, in: context) == nil, !context.limitHitTools.contains(reading.tool) else { return nil }
+            guard headroom(besides: reading.tool, in: context) == nil, roomyLogin(of: reading.tool, besides: nil, in: context) == nil,
+                  !context.limitHitTools.contains(reading.tool) else { return nil }
             let soon = reading.windows.filter { window in
                 guard !window.isComparison, let used = window.usedFraction, let resetsAt = window.resetsAt, resetsAt > context.now,
                       resetsAt.timeIntervalSince(context.now) <= waitHorizon else { return false }

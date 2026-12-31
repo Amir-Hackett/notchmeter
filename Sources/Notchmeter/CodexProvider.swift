@@ -31,9 +31,16 @@ actor CodexProvider: UsageProvider {
 
     private let session: URLSession?
     private let readResetCredits: @Sendable () -> Bool
+    /// A login beside the one Codex uses by itself (ToolAccounts.swift).
+    private let secondLogin: Bool
+    /// The homes the first login is read from, whose `auth.json` a second login's may turn out to be a link to.
+    private let mainHomes: [URL]
 
     init(session: URLSession? = nil, root: URL = CodexProvider.defaultHome(), defaults: UserDefaults = .standard,
-         readResetCredits: (@Sendable () -> Bool)? = nil) {
+         readResetCredits: (@Sendable () -> Bool)? = nil, secondLogin: Bool = false,
+         mainHomes: [URL] = [CodexProvider.defaultHome(), Paths.home.appendingPathComponent(".codex")]) {
+        self.secondLogin = secondLogin
+        self.mainHomes = mainHomes
         self.session = session
         self.root = root
         self.readResetCredits = readResetCredits ?? ProviderOptIn.codexResetCredits.reader(defaults)
@@ -54,7 +61,9 @@ actor CodexProvider: UsageProvider {
     }
 
     func fetch() async throws -> UsageReading {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent("auth.json")) else {
+        let file = root.appendingPathComponent("auth.json")
+        guard !(secondLogin && ToolAccount.isLink(file, toOneOf: mainHomes.map { $0.appendingPathComponent("auth.json") })),
+              let data = try? Data(contentsOf: file) else {
             throw ProviderError.notSignedIn(L("Sign in to Codex (run `codex login`) to read your usage"))
         }
         let auth = try Self.parseAuth(data)
@@ -352,7 +361,13 @@ actor CodexProvider: UsageProvider {
     // MARK: - Local rollouts (fallback)
 
     private func localReading() throws -> UsageReading {
-        let rollouts = Self.recentRollouts(in: root.appendingPathComponent("sessions"), limit: 8)
+        let sessions = root.appendingPathComponent("sessions")
+        // People share one history between two logins by linking the second folder's `sessions` to the first's. Its
+        // snapshots are then of whichever login wrote them, so they stand in for neither.
+        if secondLogin, !sessions.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/") {
+            throw ProviderError.nothingYet(L("Codex has not recorded a usage snapshot yet"))
+        }
+        let rollouts = Self.recentRollouts(in: sessions, limit: 8)
         guard !rollouts.isEmpty else {
             throw ProviderError.nothingYet(L("No Codex sessions on this Mac yet. Run Codex once and its limits appear here"))
         }

@@ -1025,6 +1025,14 @@ final class Preferences {
     var extraTranscriptRoots: [String] {
         didSet { defaults.set(extraTranscriptRoots, forKey: Keys.extraRoots); report(Keys.extraRoots, extraTranscriptRoots, changed: extraTranscriptRoots != oldValue) }
     }
+    /// The logins of Claude Code and Codex beside the ones they use by themselves: folders added, names, and which
+    /// are off (ToolAccounts.swift).
+    var accounts: AccountSettings {
+        didSet {
+            storeCodable(accounts == AccountSettings() ? nil : accounts, forKey: Keys.accounts)
+            report(Keys.accounts, ["off": accounts.off.sorted(), "named": accounts.names.keys.sorted()], changed: accounts != oldValue)
+        }
+    }
     /// GET /v1/limits on 127.0.0.1 for scripts and widgets; off because it widens the surface of a local-only app.
     var localAPIEnabled: Bool {
         didSet { defaults.set(localAPIEnabled, forKey: Keys.localAPI); report(Keys.localAPI, localAPIEnabled, changed: localAPIEnabled != oldValue) }
@@ -1494,6 +1502,7 @@ final class Preferences {
         static let peakHours = "peakHours"
         static let peakHoursTools = "peakHoursTools"
         static let extraRoots = "extraTranscriptRoots"
+        static let accounts = "toolAccounts"
         static let localAPI = "localAPIEnabled"
         static let localAPIOrigins = "localAPIOrigins"
         static let codexCredits = ProviderOptIn.codexResetCredits.key
@@ -1654,6 +1663,7 @@ final class Preferences {
         peakHours = Self.codable(defaults, Keys.peakHours) ?? .anthropic
         peakHoursTools = (defaults.array(forKey: Keys.peakHoursTools) as? [String]).map { Set($0.compactMap(ToolID.init(rawValue:))) } ?? [.claude]
         extraTranscriptRoots = defaults.stringArray(forKey: Keys.extraRoots) ?? []
+        accounts = Self.accountSettings(defaults: defaults)
         localAPIEnabled = defaults.bool(forKey: Keys.localAPI)
         localAPIOrigins = defaults.stringArray(forKey: Keys.localAPIOrigins) ?? []
         codexResetCredits = ProviderOptIn.codexResetCredits.value(defaults)
@@ -1770,6 +1780,11 @@ final class Preferences {
                 budget(defaults, key: Keys.weeklyBudget, legacy: Keys.legacyWeeklyBudget, at: conversion)?.usd(at: conversion))
     }
 
+    /// The other logins' settings, for the command-line report, which builds no Preferences.
+    nonisolated static func accountSettings(defaults: UserDefaults) -> AccountSettings {
+        codable(defaults, Keys.accounts) ?? AccountSettings()
+    }
+
     private func storeCodable<T: Encodable>(_ value: T?, forKey key: String) {
         if let value, let data = try? JSONEncoder().encode(value) {
             defaults.set(data, forKey: key)
@@ -1801,28 +1816,36 @@ final class Preferences {
         toolOrder.swapAt(index, index + offset)
     }
 
-    /// Hidden by the user, or hidden by default and not revealed.
+    /// Hidden by the user, or hidden by default and not revealed. Asked of the vendor's own id, so what is hidden
+    /// for a tool is hidden for every login of it.
     func isHidden(_ window: LimitWindow, of tool: ToolID) -> Bool {
-        if window.hiddenByDefault { return !(revealedWindows[tool]?.contains(window.id) ?? false) }
-        return hiddenWindows[tool]?.contains(window.id) ?? false
+        let id = AccountWindows.vendorID(window.id)
+        if window.hiddenByDefault { return !(revealedWindows[tool]?.contains(id) ?? false) }
+        return hiddenWindows[tool]?.contains(id) ?? false
     }
 
     func setHidden(_ hidden: Bool, window: LimitWindow, of tool: ToolID) {
+        let id = AccountWindows.vendorID(window.id)
         if window.hiddenByDefault {
             var set = revealedWindows[tool] ?? []
-            if hidden { set.remove(window.id) } else { set.insert(window.id) }
+            if hidden { set.remove(id) } else { set.insert(id) }
             revealedWindows[tool] = set.isEmpty ? nil : set
         } else {
             var set = hiddenWindows[tool] ?? []
-            if hidden { set.insert(window.id) } else { set.remove(window.id) }
+            if hidden { set.insert(id) } else { set.remove(id) }
             hiddenWindows[tool] = set.isEmpty ? nil : set
         }
     }
 
     /// The reading's windows in the order the card shows them, hidden ones left out, and never empty while the
-    /// reading has a window: a preference that hides every one reads as "show the first" (WindowFloor).
+    /// reading has a window: a preference that hides every one reads as "show the first" (WindowFloor). Where another
+    /// login's windows are in the reading too (UsageStore.ringReading), the floor is still the tool's own login's: a
+    /// window of the other one on show is no reason to take the last of these away, nor its ring.
     func shownWindows(of reading: UsageReading) -> [LimitWindow] {
-        WindowFloor.shown(reading.windows) { isHidden($0, of: reading.tool) }
+        let hidden = { self.isHidden($0, of: reading.tool) }
+        let own = reading.windows.filter { !$0.isAccount }
+        guard !own.isEmpty else { return WindowFloor.shown(reading.windows, hidden: hidden) }
+        return WindowFloor.shown(own, hidden: hidden) + reading.windows.filter { $0.isAccount && !hidden($0) }
     }
 
     /// The Hide checkbox's write. Before it applies, a window the floor is showing against its stored preference
@@ -2209,7 +2232,11 @@ enum RingSelection {
         // moved. A pick is now what the rings show; a window that will draw an empty ring says so in the picker
         // (Preferences.ringChoiceTitle), and a pick saved under the old rule is cleared once (settleLegacyRingPicks).
         let target = result.isEmpty ? fallback : chosen.count
-        let byData = shown.filter { $0.usedFraction != nil } + shown.filter { $0.usedFraction == nil }
+        // Another login's windows are drawn where they were picked and never fill a gap, or a second account would
+        // move the rings of someone who chose nothing; they do where the tool's own login has no window at all.
+        let own = shown.filter { !$0.isAccount }
+        let fill = own.isEmpty ? shown : own
+        let byData = fill.filter { $0.usedFraction != nil } + fill.filter { $0.usedFraction == nil }
         for window in byData where result.count < target && !result.contains(where: { $0.id == window.id }) {
             result.append(window)
         }

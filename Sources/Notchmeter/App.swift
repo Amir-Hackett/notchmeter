@@ -210,7 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AccessibilityDisplay.shared.reduceAnimations = prefs.reduceAnimations
         LegacyCaches.clean()
         CostHistory.migrateFromCaches()
-        store = UsageStore(prefs: prefs)
+        store = UsageStore(prefs: prefs, accountFinder: ToolAccountFinder())
         // An end-to-end run's stand-in for Cursor's window (FileCursorUI): only beside the oracle, and only once it writes.
         if let cards = FileCursorUI.path() { store.cursorUI = FileCursorUI(path: cards) }
         // The privacy setting is answered here, at the three places a banner is handed over (this pair and
@@ -1308,6 +1308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         facts.visibility = prefs.visibility.rawValue
         facts.screens = NSScreen.descriptions.map { "\($0["name"] ?? "") frame=\($0["frame"] ?? "") notch=\($0["notch"] ?? "") main=\($0["isMain"] ?? "")" }
         facts.tools = ToolID.allCases.map { ($0.displayName, Probe.describe(store.status($0)).replacingOccurrences(of: "\n", with: " ")) }
+            // By tag: the name and the folder of a login are the user's own words.
+            + store.meteredAccounts.map { ("\($0.tool.displayName) account \($0.id)", Probe.describe(store.status(of: $0)).replacingOccurrences(of: "\n", with: " ")) }
         facts.hook = HookVendor.allCases.map { "\($0.rawValue): \(HookSettings.status(vendor: $0).text)" }.joined(separator: "; ")
         facts.statusline = HookSettings.statuslineStatus().text
         let cursorHook = HookSettings.status(vendor: .cursor)
@@ -1373,15 +1375,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "sessionsCard": sessionsCardFields(),
             "signals": ToolID.allCases.compactMap { tool in store.signal(tool).map { "\(tool.rawValue):\(String(describing: $0))" } },
             "readings": ToolID.allCases.map { Oracle.fields($0, store.status($0)) },
+            "accounts": store.accounts.map { Oracle.fields($0.tool, store.status(of: $0)).merging(["account": $0.id, "metered": store.isMetered($0)]) { _, new in new } },
             "advice": store.advice.map(\.text),
             "settingsVisible": isSettingsVisible,
             "dashboardVisible": isDashboardVisible,
             "shareCardVisible": isShareCardVisible,
             "ringWindows": ToolID.allCases.reduce(into: [String: [String]]()) { rings, tool in
-                if let reading = store.status(tool).reading { rings[tool.rawValue] = prefs.ringWindows(of: reading).map(\.id) }
+                if let reading = store.ringReading(tool) { rings[tool.rawValue] = prefs.ringWindows(of: reading).map(\.id) }
             },
             "figureWindows": ToolID.allCases.reduce(into: [String: [String]]()) { figures, tool in
-                if let reading = store.status(tool).reading {
+                if let reading = store.ringReading(tool) {
                     figures[tool.rawValue] = prefs.figureWindows(of: reading, ringsDrawn: prefs.compactStyle.showsRings).map(\.id)
                 }
             },
@@ -2053,6 +2056,23 @@ enum Probe {
                 if verbose { emit("\(name): \(error.localizedDescription)") }
             }
         }
+        var accounts: [UsageReport.Account] = []
+        let accountSettings = Preferences.accountSettings(defaults: defaults)
+        for account in ToolAccountFinder().find(accountSettings) where !accountSettings.off.contains(account.id) {
+            guard let provider = ToolAccountFinder.provider(for: account, defaults: defaults) else { continue }
+            let name = accountSettings.name(of: account)
+            if verbose { emit("\(account.tool.displayName) \(name): reading…") }
+            let status: ToolStatus
+            do {
+                status = .ready(try await provider.fetch())
+            } catch let error as ProviderError {
+                status = ToolStatus(error, cached: nil)
+            } catch {
+                status = .failed(error.localizedDescription, cached: nil)
+            }
+            accounts.append(UsageReport.Account(tool: account.tool, id: account.id, name: name, status: status))
+            if verbose { emit("\(account.tool.displayName) \(name): \(describe(status))") }
+        }
         if verbose { emit("Claude Code cost: pricing local transcripts…") }
         let claude = readings.first { $0.tool == .claude }
         let weekly = claude?.windows.first { $0.id == "seven_day" }
@@ -2081,7 +2101,8 @@ enum Probe {
         context.weeklyBudgetUSD = budgets.weekly
         context.metering = cost.sessionMetering
         let advice = Advisor.advise(context)
-        return UsageReport(tools: statuses, cost: cost, advice: advice, drains: drains, runOuts: runOuts, history: history ? scanner.history?.load() : nil, now: now)
+        return UsageReport(tools: statuses, cost: cost, advice: advice, drains: drains, runOuts: runOuts, accounts: accounts,
+                           history: history ? scanner.history?.load() : nil, now: now)
     }
 
     /// Unbuffered so lines survive even if the process is killed mid-way.

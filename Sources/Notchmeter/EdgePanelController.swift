@@ -557,6 +557,7 @@ final class EdgePanelController: NSObject, PanelPresenting {
     /// shape here, so it must follow its content); the tracking is one-shot, so it re-arms itself.
     private func observeContent() {
         withObservationTracking {
+            _ = (store.accounts, store.accountStatuses, prefs.accounts)
             _ = (store.statuses, store.sessions, store.attendedAt, store.cost, store.statusline, store.screenCaptured, store.footerNote, prefs.enabledTools,
                  prefs.showSpend, prefs.signalRings, prefs.toolOrder,
                  prefs.compactStyle, prefs.usageDisplay, prefs.spendFigure, prefs.density, prefs.panelWidth, prefs.showResetCountdown, prefs.ringWindows, prefs.hiddenWindows,

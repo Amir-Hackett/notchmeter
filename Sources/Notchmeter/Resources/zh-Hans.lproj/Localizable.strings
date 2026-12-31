@@ -1379,3 +1379,13 @@
 "Dropped into %@" = "已放入 %@";
 "Copied for %@ — paste it with ⌘V" = "已为 %@ 复制 – 用 ⌘V 粘贴";
 "Nothing to drop that on: no session with a terminal" = "没有可放置的目标：没有带终端的会话";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "其他登录";
+"Other login" = "其他登录";
+"Name" = "名称";
+"%@ main login" = "%@ 主登录";
+"Add a login's folder…" = "添加登录所在的文件夹…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code 只有在用此登录运行 claude 时才会更新它。用此登录运行一次 claude 即可刷新。";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "第二个 Claude Code 登录，用 CLAUDE_CONFIG_DIR 分开存放。名称类似 ~/.claude-work 且包含登录信息的文件夹会自动找到；放在别处的请手动添加。它的额度在卡片上有单独的一栏，也会出现在圆环的选项中。";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "第二个 Codex 登录，用 CODEX_HOME 分开存放。名称类似 ~/.codex-work 且包含登录信息的文件夹会自动找到；放在别处的请手动添加。它的额度在卡片上有单独的一栏，也会出现在圆环的选项中。";

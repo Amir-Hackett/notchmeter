@@ -1379,3 +1379,13 @@
 "Dropped into %@" = "Dropped into %@";
 "Copied for %@ — paste it with ⌘V" = "Copied for %@ — paste it with ⌘V";
 "Nothing to drop that on: no session with a terminal" = "Nothing to drop that on: no session with a terminal";
+
+/* A second login of Claude Code or Codex (ToolAccounts, SettingsWindow, NotchViews, Advisor) */
+"Other logins" = "Other logins";
+"Other login" = "Other login";
+"Name" = "Name";
+"%@ main login" = "%@ main login";
+"Add a login's folder…" = "Add a login's folder…";
+"Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it." = "Claude Code renews this login only when claude runs with it. Run claude once with this login to refresh it.";
+"A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them.";
+"A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them." = "A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them.";

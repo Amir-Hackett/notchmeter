@@ -955,21 +955,26 @@ private extension UsageStore {
     /// that.
     func readout(_ tool: ToolID, presence: PresenceLevel, axis: Axis = .horizontal, style: CompactStyle,
                  figures: CompactFit.Figures = .all) -> CompactReadout {
-        let status = status(tool)
-        let apiKeyCost = tool == .claude && claudeOnAPIKey ? Money.dollars(cost?.totals(.month).cost ?? 0, cents: false) : nil
-        let cycles = status.reading.map { RingCycle.candidates(prefs.panelWindows(of: $0)).count > 1 } ?? false
+        let status = ringStatus(tool)
+        let reading = ringReading(tool)
+        let apiKeyCost = tool == .claude && claudeDrawsCost ? Money.dollars(cost?.totals(.month).cost ?? 0, cents: false) : nil
+        let cycles = reading.map { RingCycle.candidates(prefs.panelWindows(of: $0)).count > 1 } ?? false
         return CompactReadout(tool: tool, status: status, style: style, figures: figures, display: prefs.usageDisplay,
-                              spend: prefs.spendFigure, windows: status.reading.map(prefs.ringWindows) ?? [],
-                              figureWindows: status.reading.map { prefs.figureWindows(of: $0, ringsDrawn: style.showsRings) }, signal: signal(tool), signalColours: prefs.signalRings,
+                              spend: prefs.spendFigure, windows: reading.map(prefs.ringWindows) ?? [],
+                              figureWindows: reading.map { prefs.figureWindows(of: $0, ringsDrawn: style.showsRings) }, signal: signal(tool), signalColours: prefs.signalRings,
                               contextUsed: tool == .claude ? contextUsed : nil, countdown: prefs.showResetCountdown, primary: prefs.compactPrimary,
                               hideFigures: hidesFigures, presence: presence, axis: axis, apiKeyCost: apiKeyCost, ringSymbol: prefs.ringSymbols,
                               retarget: cycles ? { [weak self] step in self?.cycleRing(tool, by: step, cause: .voiceOver) } : nil)
     }
 
+    /// The month's cost stands where Claude's rings would: on an API key, with no other login that has a window to
+    /// draw one from.
+    private var claudeDrawsCost: Bool { claudeOnAPIKey && ringReading(.claude) == nil }
+
     /// The tools with a compact readout: Claude on an API key has nothing to draw unless a figure is shown, which
     /// the digits styles always do and plain rings do while the primary figure is on.
     func compactTools(style: CompactStyle) -> [ToolID] {
-        visibleTools.filter { !($0 == .claude && claudeOnAPIKey && CompactLabel.figures(style: style, primary: prefs.compactPrimary) == nil) }
+        visibleTools.filter { !($0 == .claude && claudeDrawsCost && CompactLabel.figures(style: style, primary: prefs.compactPrimary) == nil) }
     }
 }
 
@@ -2346,48 +2351,13 @@ struct ToolCard: View {
             }
             SessionLine(store: store, tool: tool)
             if let reading = status.reading {
-                meters(prefs.panelWindows(of: reading))
+                meters(prefs.panelWindows(of: reading), of: status)
                     .opacity(status.problem == nil ? 1 : 0.55)
                 if let observed = reading.observedAt, Date().timeIntervalSince(observed) > 600 {
                     Text(L("As of %@", RelativeTime.ago(observed))).modifier(Caption()).monospacedDigit()
                 }
             }
-            switch status {
-            case .waiting:
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text(L("Waiting for the first reading"))
-                }
-                .font(.caption).foregroundStyle(Ink.secondary)
-            case .idle(let message):
-                Text(message).font(.caption).foregroundStyle(Ink.secondary)
-            case .needsAttention(let message, _):
-                Label(message, systemImage: "person.crop.circle.badge.exclamationmark")
-                    .font(.caption).foregroundStyle(Themed(Palette.warn, .text))
-            case .failed(let message, _):
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(Ink.secondary).monospacedDigit()
-            case .offline:
-                Label(L("Offline, retrying"), systemImage: "wifi.slash")
-                    .font(.caption).foregroundStyle(Ink.secondary)
-            case .rateLimited(let message, _):
-                Label(message, systemImage: "clock.badge.exclamationmark")
-                    .font(.caption).foregroundStyle(Ink.secondary).monospacedDigit()
-            case .loginIdle(let message, let cached):
-                // Opened under a Simple row, whose line already gives the time (or, with nothing cached, all of
-                // it), the card says only why; on its own it says both, once.
-                if !(embedded && cached == nil) {
-                    Label(embedded ? message : cached.map { StaleReading.notUpdated(fetchedAt: $0.fetchedAt, timeFormat: prefs.timeFormat, then: message) } ?? message,
-                          systemImage: "person.crop.circle.badge.clock")
-                        .font(.caption).foregroundStyle(Ink.secondary).monospacedDigit()
-                }
-            default:
-                EmptyView()
-            }
-            if let stale = status.staleReading, !status.isLoginIdle {
-                Text(StaleReading.line(fetchedAt: stale.fetchedAt, timeFormat: prefs.timeFormat))
-                    .modifier(Caption()).monospacedDigit()
-            }
+            state(status, underSimpleRow: embedded)
             if let spendLine {
                 Text(spendLine)
                     .modifier(Caption()).monospacedDigit().lineLimit(2)
@@ -2415,10 +2385,12 @@ struct ToolCard: View {
                 .accessibilityLabel(L("Usage Trend"))
                 .accessibilityValue(Spoken.phrase(Sparkline.summary(trend)))
             }
+            // Last, so that no line about the tool's own login (its spend, its day) reads as another's.
+            ForEach(store.meteredAccounts(of: tool)) { account in login(account) }
         }
         .modifier(CardBackground(boxed: !embedded))
         .contextMenu {
-            Button(L("Refresh")) { Task { await store.refresh(tool, force: true, interactive: true) } }
+            Button(L("Refresh")) { Task { await store.refreshLogins(of: tool) } }
             Button(L("Copy as image")) {
                 CardImage.copy(ToolCard(tool: tool, status: status, store: store, prefs: prefs).environment(\.density, density), width: prefs.panelWidth.points - 28,
                                look: look)
@@ -2433,12 +2405,87 @@ struct ToolCard: View {
 }
 
 extension ToolCard {
+    /// Another login of the tool, under its own name, plan and state: the same rows the tool's own login has, so the
+    /// two are read against each other line by line.
+    private func login(_ account: ToolAccount) -> some View {
+        let status = store.status(of: account)
+        let name = store.name(of: account)
+        return VStack(alignment: .leading, spacing: density.rowSpacing) {
+            Divider()
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle").foregroundStyle(Themed(tool.color)).font(.subheadline)
+                Text(name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.tail)
+                if let plan = status.reading?.plan {
+                    Text(plan).font(.subheadline).foregroundStyle(Ink.secondary)
+                }
+                Spacer()
+                if let problem = status.problem {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Themed(Palette.warn))
+                        .help(problem)
+                        .accessibilityLabel(problem)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let reading = status.reading {
+                meters(prefs.shownWindows(of: AccountWindows.tagged(reading, account: account.id, name: nil)), of: status, name: name)
+                    .opacity(status.problem == nil ? 1 : 0.55)
+                if let observed = reading.observedAt, Date().timeIntervalSince(observed) > 600 {
+                    Text(L("As of %@", RelativeTime.ago(observed))).modifier(Caption()).monospacedDigit()
+                }
+            }
+            state(status)
+        }
+    }
+
+    /// What a login's state has to say under its rows: why there is no reading, or why the one shown is old.
+    /// `embedded` is the tool's own login under a Simple row, which has said part of it; no row speaks for the others.
+    @ViewBuilder
+    private func state(_ status: ToolStatus, underSimpleRow embedded: Bool = false) -> some View {
+        switch status {
+        case .waiting:
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text(L("Waiting for the first reading"))
+            }
+            .font(.caption).foregroundStyle(Ink.secondary)
+        case .idle(let message):
+            Text(message).font(.caption).foregroundStyle(Ink.secondary)
+        case .needsAttention(let message, _):
+            Label(message, systemImage: "person.crop.circle.badge.exclamationmark")
+                .font(.caption).foregroundStyle(Themed(Palette.warn, .text))
+        case .failed(let message, _):
+            Label(message, systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(Ink.secondary).monospacedDigit()
+        case .offline:
+            Label(L("Offline, retrying"), systemImage: "wifi.slash")
+                .font(.caption).foregroundStyle(Ink.secondary)
+        case .rateLimited(let message, _):
+            Label(message, systemImage: "clock.badge.exclamationmark")
+                .font(.caption).foregroundStyle(Ink.secondary).monospacedDigit()
+        case .loginIdle(let message, let cached):
+            // Opened under a Simple row, whose line already gives the time (or, with nothing cached, all of
+            // it), the card says only why; on its own it says both, once.
+            if !(embedded && cached == nil) {
+                Label(embedded ? message : cached.map { StaleReading.notUpdated(fetchedAt: $0.fetchedAt, timeFormat: prefs.timeFormat, then: message) } ?? message,
+                      systemImage: "person.crop.circle.badge.clock")
+                    .font(.caption).foregroundStyle(Ink.secondary).monospacedDigit()
+            }
+        default:
+            EmptyView()
+        }
+        if let stale = status.staleReading, !status.isLoginIdle {
+            Text(StaleReading.line(fetchedAt: stale.fetchedAt, timeFormat: prefs.timeFormat))
+                .modifier(Caption()).monospacedDigit()
+        }
+    }
+
     /// The card's windows as the chosen usage style draws them (UsageStyle): a meter each, or a dial of up to three
     /// rings beside the same rows without their bars, each row led by a swatch saying which ring is its own, and a
     /// meter for any window past the third or with no figure. The rows keep every line they carry either way — pace,
     /// source, reset, drain and metering — so the dial adds a picture and takes no words away.
     @ViewBuilder
-    fileprivate func meters(_ windows: [LimitWindow]) -> some View {
+    fileprivate func meters(_ windows: [LimitWindow], of status: ToolStatus, name: String? = nil) -> some View {
         if windows.isEmpty {
             EmptyView()
         } else if look.usageStyle == .gauges, case let split = UsageDial.split(windows), !split.rings.isEmpty {
@@ -2448,22 +2495,22 @@ extension ToolCard {
                                   showsCentre: !store.hidesFigures)
                     VStack(alignment: .leading, spacing: density.rowSpacing) {
                         ForEach(Array(split.rings.enumerated()), id: \.element.id) { index, window in
-                            meter(window, gauge: MeterRow.Gauge(index: index, count: split.rings.count,
-                                                                colour: UsageDial.colour(window, tool: tool, index: index)))
+                            meter(window, of: status, name: name, gauge: MeterRow.Gauge(index: index, count: split.rings.count,
+                                                                                        colour: UsageDial.colour(window, tool: tool, index: index)))
                         }
                     }
                 }
-                ForEach(split.bars) { window in meter(window) }
+                ForEach(split.bars) { window in meter(window, of: status, name: name) }
             }
         } else {
             VStack(alignment: .leading, spacing: density.rowSpacing) {
-                ForEach(windows) { window in meter(window) }
+                ForEach(windows) { window in meter(window, of: status, name: name) }
             }
         }
     }
 
-    private func meter(_ window: LimitWindow, gauge: MeterRow.Gauge? = nil) -> MeterRow {
-        MeterRow(toolName: tool.displayName, window: window, color: tool.color, prefs: prefs,
+    private func meter(_ window: LimitWindow, of status: ToolStatus, name: String?, gauge: MeterRow.Gauge? = nil) -> MeterRow {
+        MeterRow(toolName: name.map { "\(tool.displayName) \($0)" } ?? tool.displayName, window: window, color: tool.color, prefs: prefs,
                  stale: status.staleReading != nil, hideFigures: store.hidesFigures,
                  drain: store.drain(for: tool, window: window), runOut: store.runOut(for: tool, window: window),
                  metering: tool == .claude && window.id == "five_hour" && prefs.showSpend ? store.cost?.sessionMetering : nil,

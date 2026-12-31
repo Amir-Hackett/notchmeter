@@ -66,7 +66,13 @@ enum Keychain {
     /// Reads a generic-password item. The first read of another app's item makes macOS ask the user;
     /// "Always Allow" keeps it quiet afterwards, "Allow" asks again next time. With `prompt` false the process-wide
     /// dialog switch is held off around the call, so a locked item fails with errSecInteractionNotAllowed.
+    ///
+    /// One read at a time (`gate`): the dialog switch is the process's, so of two reads side by side, the first to
+    /// finish would turn it back on under the second, and a timer's read could then ask after all. One Claude login
+    /// never read twice at once; several can.
     static func genericPassword(service: String, prompt: Bool = true) throws -> Data {
+        gate.lock()
+        defer { gate.unlock() }
         let allowed = access.withLock { $0.promptsAllowed }
         if !prompt, allowed { notchmeter_keychain_set_prompts_allowed(false) }
         defer { if !prompt, allowed { notchmeter_keychain_set_prompts_allowed(true) } }
@@ -89,6 +95,25 @@ enum Keychain {
         default:
             throw KeychainError.other(status)
         }
+    }
+
+    private static let gate = NSLock()
+
+    /// Whether an item of this name exists. Its attributes are asked for and its secret is not, which macOS answers
+    /// without looking at the item's access list, and the dialog is held off all the same.
+    static func exists(service: String) -> Bool {
+        gate.lock()
+        defer { gate.unlock() }
+        let allowed = access.withLock { $0.promptsAllowed }
+        if allowed { notchmeter_keychain_set_prompts_allowed(false) }
+        defer { if allowed { notchmeter_keychain_set_prompts_allowed(true) } }
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecMatchLimit: kSecMatchLimitOne,
+            kSecReturnAttributes: true,
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
     }
 
     /// The same item through Apple's own `security` tool over a pipe. Claude Code writes the item with that tool,

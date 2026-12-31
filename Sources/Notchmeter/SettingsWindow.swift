@@ -475,6 +475,7 @@ struct SettingsView: View {
         case .agent(let tool):
             agentOverview(tool).opacity(searchOpacity(.agent(tool, .overview)))
             agentWindows(tool).opacity(searchOpacity(.agent(tool, .windows)))
+            if ToolAccount.tools.contains(tool) { agentAccounts(tool).opacity(searchOpacity(.agent(tool, .accounts))) }
             agentHook(tool).opacity(searchOpacity(.agent(tool, .hook)))
             agentSessions(tool).opacity(searchOpacity(.agent(tool, .sessions)))
             agentNotifications(tool).opacity(searchOpacity(.agent(tool, .notifications)))
@@ -1398,7 +1399,7 @@ struct SettingsView: View {
             }
             .disabled(!store.isInstalled(tool))
             .help(L("Off stops every read of its usage and takes its rings, its card and its menu bar figures away. Its hook and its sessions follow their own switches below."))
-            Button(L("Refresh now")) { Task { await store.refresh(tool, force: true, interactive: true) } }
+            Button(L("Refresh now")) { Task { await store.refreshLogins(of: tool) } }
                 .disabled(!store.isShown(tool))
         }
     }
@@ -1412,8 +1413,8 @@ struct SettingsView: View {
         Section(L("Rings and windows")) {
             // One window is still worth the pickers: requiring two made them vanish without a word when a vendor's
             // reset left only one (Cursor Enterprise, 2026-09-18), which read as a bug rather than a choice.
-            if let reading = store.status(tool).reading, !reading.windows.isEmpty {
-                WindowChoices(tool: tool, reading: reading, prefs: prefs)
+            if let reading = store.ringReading(tool), !reading.windows.isEmpty {
+                WindowChoices(tool: tool, reading: reading, hideChoices: store.hideChoices(tool), prefs: prefs)
             } else {
                 Text(subtitle(for: tool)).font(.caption).foregroundStyle(.secondary)
             }
@@ -1434,6 +1435,59 @@ struct SettingsView: View {
                 .disabled(!store.isShown(tool))
                 .help(L("Whether the Cost card's donut, legend and total carry this assistant, in the order set under Assistants. Left out, it still shows its own spend on its own card."))
             }
+        }
+    }
+
+    /// Its other logins (ToolAccounts.swift): each with its switch, its name, the folder it is kept in and its state,
+    /// and a folder added by hand for one kept anywhere but the home folder.
+    private func agentAccounts(_ tool: ToolID) -> some View {
+        Section {
+            ForEach(store.accounts.filter { $0.tool == tool }) { account in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        TextField(L("Name"), text: Binding(get: { prefs.accounts.names[account.id] ?? "" }, set: { store.rename(account, to: $0) }),
+                                  prompt: Text(account.defaultName))
+                            .labelsHidden()
+                            .frame(maxWidth: 160)
+                        Spacer()
+                        if account.added {
+                            Button(L("Remove")) { Task { await store.removeAccount(account) } }.controlSize(.small)
+                        }
+                        Toggle(L("Show %@", prefs.accounts.name(of: account)), isOn: Binding(
+                            get: { !prefs.accounts.off.contains(account.id) },
+                            set: { store.setEnabled(account, $0) }
+                        ))
+                        .labelsHidden()
+                        .disabled(!prefs.enabledTools.contains(tool))
+                    }
+                    Text(account.folder.replacingOccurrences(of: Paths.home.path, with: "~"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    caption(Self.statusText(installed: true, status: store.isMetered(account) ? store.status(of: account) : .off))
+                }
+            }
+            Button(L("Add a login's folder…")) { addAccount(tool) }
+            pageText(tool == .claude
+                ? L("A second Claude Code login, kept apart with CLAUDE_CONFIG_DIR. A folder named like ~/.claude-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them.")
+                : L("A second Codex login, kept apart with CODEX_HOME. A folder named like ~/.codex-work that holds a login is found by itself; add one kept anywhere else. Its limits get a section of their own on the card, and the ring pickers offer them."))
+                // On one row, since a modifier on the section is a modifier on each of its rows.
+                .task { await store.findAccounts() }
+        } header: {
+            Text(L("Other logins"))
+        }
+    }
+
+    private func addAccount(_ tool: ToolID) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        // The folders these logins live in are dot folders, which the panel leaves out until it is told not to.
+        panel.showsHiddenFiles = true
+        panel.directoryURL = Paths.home
+        panel.prompt = L("Add")
+        NSApp.activate()
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in await store.addAccount(tool, folder: url.path) }
         }
     }
 
@@ -2217,7 +2271,9 @@ enum MenuBarPolicy {
 /// (RingSelection.maximum); the third is empty until it is chosen, so the default stays at two.
 private struct WindowChoices: View {
     let tool: ToolID
+    /// What the rings can draw, every login's windows included.
     let reading: UsageReading
+    let hideChoices: [UsageStore.HideChoice]
     let prefs: Preferences
 
     var body: some View {
@@ -2239,11 +2295,12 @@ private struct WindowChoices: View {
         .disabled(choices.isEmpty)
         // The checkboxes read from the shown set rather than the raw preference, so a window the floor is showing
         // against a stale preference reads as shown; the one window left is disabled, with the help saying why.
-        let shown = prefs.shownWindows(of: reading)
         LabeledContent(L("Hide")) {
-            ForEach(reading.windows) { window in
+            ForEach(hideChoices) { choice in
+                let window = choice.window
+                let shown = prefs.shownWindows(of: choice.reading)
                 let last = !WindowFloor.canHide(window, shown: shown)
-                Toggle(window.label, isOn: Binding(get: { !shown.contains { $0.id == window.id } }, set: { prefs.setHidden($0, window: window, in: reading) }))
+                Toggle(window.label, isOn: Binding(get: { !shown.contains { $0.id == window.id } }, set: { prefs.setHidden($0, window: window, in: choice.reading) }))
                     .toggleStyle(.checkbox).controlSize(.small)
                     .disabled(last)
                     .help(last ? L("The last window a tool shows stays on the card: the rings and the menu bar would have nothing to draw without it. Show another window before hiding this one.") : L("Hiding a window takes it off the card and removes its number from beside the rings. A ring set to it stays."))

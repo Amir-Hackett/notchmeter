@@ -164,9 +164,11 @@ import Testing
         #expect(count > 80)
         // Every section a row can sit in has at least the pane it belongs to; no section is orphaned.
         for section in SettingsSection.allCases {
-            // The one block a page draws nothing in: the hook block of an assistant without a hook (Antigravity,
-            // whose IDE documents no event the notch could act on), which the page leaves out rather than fills.
+            // The blocks a page leaves out rather than fills: the hook block of an assistant without a hook
+            // (Antigravity, whose IDE documents no event the notch could act on), and the other logins of one
+            // whose login is not in a folder a variable moves (ToolAccount.tools).
             if case .agent(let tool, .hook) = section, HookVendor.vendor(for: tool) == nil { continue }
+            if case .agent(let tool, .accounts) = section, !ToolAccount.tools.contains(tool) { continue }
             #expect(entries.contains { $0.section == section }, "\(section) has no entry to be found by")
         }
     }

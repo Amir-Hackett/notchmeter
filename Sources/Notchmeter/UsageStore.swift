@@ -78,6 +78,19 @@ final class UsageStore {
             }
         }
     }
+    /// The logins beside the ones the tools use by themselves, on or off, in the order the card lists them, and the
+    /// state each one's own reading is in, by account id (ToolAccounts.swift). `statuses` never says anything of
+    /// them, nor they of it: a login that stops answering takes no other login's figures with it.
+    private(set) var accounts: [ToolAccount] = []
+    private(set) var accountStatuses: [String: ToolStatus] = [:] {
+        didSet {
+            guard started else { return }
+            for account in accounts where accountStatuses[account.id] != oldValue[account.id] {
+                guard let status = accountStatuses[account.id] else { continue }
+                Oracle.shared.emit("accountReading", Oracle.fields(account.tool, status).merging(["account": account.id]) { _, new in new })
+            }
+        }
+    }
     private(set) var lastUpdated: Date?
     private(set) var nextRefresh: [ToolID: Date] = [:]
     private(set) var cost: CostSummary?
@@ -256,6 +269,14 @@ final class UsageStore {
     @ObservationIgnored private(set) var openCodePluginSpoke = false
     @ObservationIgnored private var lastFetch: [ToolID: Date] = [:]
     @ObservationIgnored private let cache: ReadingCache
+    /// Nil where the other logins are not looked for: the tests, the demo and the asset renderers, which must never
+    /// meet this Mac's own.
+    @ObservationIgnored private let accountFinder: ToolAccountFinder?
+    @ObservationIgnored private let accountProvider: (ToolAccount) -> (any UsageProvider)?
+    @ObservationIgnored private let accountCache: AccountReadingCache
+    @ObservationIgnored private var accountReads: [String: AccountRead] = [:]
+    /// Counts the looks for other logins, so that only the newest one's answer is taken (`findAccounts`).
+    @ObservationIgnored private var accountScan = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     /// The socket the hook and status-line commands write to (HookSocket.swift); nil until `start`, and in a
     /// sidecar run, which must never take the running app's socket from under it.
@@ -462,7 +483,11 @@ final class UsageStore {
 
     init(prefs: Preferences, providers: [any UsageProvider] = ProviderRegistry.all(), cache: ReadingCache = ReadingCache(),
          defaults: UserDefaults = .standard, drainLog: DrainLog? = DrainLog(), reportFile: URL? = Paths.reportFile,
-         coworkReader: CoworkReader = CoworkReader()) {
+         coworkReader: CoworkReader = CoworkReader(), accountFinder: ToolAccountFinder? = nil,
+         accountProvider: ((ToolAccount) -> (any UsageProvider)?)? = nil) {
+        self.accountFinder = accountFinder
+        self.accountProvider = accountProvider ?? { ToolAccountFinder.provider(for: $0, defaults: defaults) }
+        self.accountCache = AccountReadingCache(defaults: defaults)
         self.prefs = prefs
         self.cache = cache
         self.defaults = defaults
@@ -518,7 +543,7 @@ final class UsageStore {
     /// hook has reported. A tool still waiting on its first read, or one with a problem to report, is not empty:
     /// there is something coming, or something to say.
     func isEmpty(_ tool: ToolID) -> Bool {
-        status(tool).hasNothingYet && cost?.provider(tool) == nil && (sessions.knownCount(of: tool) ?? 0) == 0
+        status(tool).hasNothingYet && meteredAccounts(of: tool).isEmpty && cost?.provider(tool) == nil && (sessions.knownCount(of: tool) ?? 0) == 0
     }
 
     /// The assistants the Cost card carries, in the user's order, less any the card is set to leave out. The card
@@ -570,8 +595,10 @@ final class UsageStore {
                                signature: prefs.shareCardSignature, now: now)
     }
 
+    /// The tool's own login is on this Mac, or another one is and is switched on: someone who keeps only
+    /// `~/.claude-work` and `~/.claude-home` still uses Claude Code.
     func isInstalled(_ tool: ToolID) -> Bool {
-        providers[tool]?.isInstalled() ?? false
+        (providers[tool]?.isInstalled() ?? false) || accounts.contains { $0.tool == tool && !prefs.accounts.off.contains($0.id) }
     }
 
     func isShown(_ tool: ToolID) -> Bool {
@@ -636,7 +663,9 @@ final class UsageStore {
     /// when idle turns quiet into hidden once no agent has been active for half an hour.
     var presence: PresenceLevel {
         let level = visibleTools.map { tool in
-            Presence.level(windows: status(tool).reading.map(prefs.shownWindows) ?? [],
+            // Another login's window counts once a ring is set to it: the rings do not grow louder over one they
+            // do not show.
+            Presence.level(windows: (status(tool).reading.map(prefs.shownWindows) ?? []) + (ringReading(tool).map(prefs.ringWindows) ?? []).filter(\.isAccount),
                            awaitingInput: isAwaitingInput(tool),
                            sessions: sessions.knownCount(of: tool))
         }.max() ?? .quiet
@@ -743,11 +772,12 @@ final class UsageStore {
         var context = Advisor.Context(readings: readyReadings, awaitingInput: awaitingInput.filter(isShown), waitingSessions: hiding ? [] : sessions.waiting,
                                       cost: spend ? cost : nil, timeFormat: prefs.timeFormat, toolOrder: prefs.toolOrder, drainRates: drainRates, now: now)
         context.runOuts = runOutsByKey
+        context.accounts = readyAccounts
         context.monthlyBudgetUSD = spend ? prefs.monthlyBudgetUSD : nil
         context.weeklyBudgetUSD = spend ? prefs.weeklyBudgetUSD : nil
         context.extraUsageRise = !hiding && extraUsageRiseAt.map { now.timeIntervalSince($0) < Self.extraUsageRiseShownFor } == true ? extraUsageRise : nil
         context.peakHours = visibleTools.reduce(into: [:]) { $0[$1] = prefs.peakHours(for: $1) }
-        context.limitHitTools = sessions.limitHitTools(now: now).filter(isShown)
+        context.limitHitTools = sessions.limitHitTools(now: now, besides: Set(accounts.map(\.id))).filter(isShown)
         context.serverTrouble = serverTrouble.filter { isShown($0.key) }
         context.metering = spend ? cost?.sessionMetering : nil
         // The current 5-hour block: the cost scan's block when it has one, else the five hours behind now.
@@ -784,7 +814,7 @@ final class UsageStore {
     /// Everything the app knows, for `--probe --json`, the local API and the oracle.
     func report(now: Date = Date(), history: Bool = false) -> UsageReport {
         UsageReport(tools: statuses, order: prefs.toolOrder, cost: prefs.showSpend ? cost : nil, advice: advice, drains: drains, runOuts: runOuts,
-                    sessions: sessions.all, history: history ? costEngine.claude.history?.load() : nil, promptCache: promptCacheToday, now: now)
+                    accounts: accountReports, sessions: sessions.all, history: history ? costEngine.claude.history?.load() : nil, promptCache: promptCacheToday, now: now)
     }
 
     func start() {
@@ -802,6 +832,7 @@ final class UsageStore {
         }
         startTick()
         startResetTimer()
+        Task { await findAccounts() }
         startOpenCodeWatch()
         startCursorWatch()
         observeEnvironment()
@@ -901,6 +932,7 @@ final class UsageStore {
             // The user just switched the tool on, so the loop's first read is theirs and may ask for the Keychain;
             // the timer reads that follow it never may.
             startLoop(tool, interactive: true)
+            for account in meteredAccounts(of: tool) { Task { await refresh(account, force: true, interactive: true) } }
         } else {
             prefs.enabledTools.remove(tool)
             stopLoop(tool)
@@ -912,6 +944,7 @@ final class UsageStore {
             // withdrawn them is no longer announced. The drop lives here rather than in `stopLoop`, which
             // `startLoop` calls on every restart and which must not lose a watch to a wake or a settings change.
             dropWatches { $0.tool == tool }
+            for account in accounts where account.tool == tool { forgetReading(of: account) }
         }
     }
 
@@ -937,6 +970,11 @@ final class UsageStore {
     func refreshAll(force: Bool = true, interactive: Bool = false) {
         for tool in visibleTools {
             Task { await refresh(tool, force: force, interactive: interactive) }
+        }
+        Task {
+            // A Refresh is also how a login made since the last look is found.
+            if interactive { await findAccounts() }
+            for account in meteredAccounts { Task { await refresh(account, force: force, interactive: interactive) } }
         }
         Task { await refreshCost() }
     }
@@ -1072,28 +1110,7 @@ final class UsageStore {
             // The status is one mapping shared with the probe (ToolStatus.init(_:cached:)); only the backoff is
             // decided here, because only the store has a loop to back off.
             statuses[tool] = ToolStatus(error, cached: cached)
-            if case .notServed = error {
-                // Calm, but not worth the base cadence: the vendor's answer is documented as permanent, and for
-                // the Gemini CLI row it costs two loadCodeAssist calls a poll. Hourly keeps an ear open in case
-                // Google changes its mind, and Refresh still reads at once.
-                backoff[tool] = Self.notServedBackoff
-            } else if error.isCalm {
-                backoff[tool] = 0
-            } else if case .offline = error {
-                backoff[tool] = min(300, max(30, (backoff[tool] ?? 15) * 2))
-            } else if case .rateLimited(let retry) = error {
-                // Transient: keep the last good numbers on screen, marked as the old numbers they are, and try again
-                // later. This branch used to set `.ready(cached)`, which presented them as a live reading everywhere
-                // (ToolStatus.rateLimited says where). The wait is clamped like its neighbours' because it is the
-                // only one a vendor sets: a `Retry-After: 1800` was honoured verbatim and held the reading for half
-                // an hour. The clamp is in rateLimitWait, so the log line above, the footer and the probe all name
-                // the wait the app really takes.
-                backoff[tool] = ProviderError.rateLimitWait(retryAfter: retry)
-            } else if error.needsAttention {
-                backoff[tool] = 60
-            } else {
-                backoff[tool] = min(600, max(30, (backoff[tool] ?? 15) * 2))
-            }
+            backoff[tool] = Self.backoff(after: error, previous: backoff[tool])
         case .failure(let error):
             log.error("\(tool.displayName, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             if let offline = ProviderError.offline(from: error), case .offline = offline {
@@ -1104,6 +1121,29 @@ final class UsageStore {
                 statuses[tool] = .failed(error.localizedDescription, cached: cached)
             }
         }
+    }
+
+    /// How much longer than its cadence a login waits after a read that failed; `previous` is the wait before it.
+    static func backoff(after error: ProviderError, previous: TimeInterval?) -> TimeInterval {
+        if case .notServed = error {
+            // Calm, but not worth the base cadence: the vendor's answer is documented as permanent, and for
+            // the Gemini CLI row it costs two loadCodeAssist calls a poll. Hourly keeps an ear open in case
+            // Google changes its mind, and Refresh still reads at once.
+            return notServedBackoff
+        }
+        if error.isCalm { return 0 }
+        if case .offline = error { return min(300, max(30, (previous ?? 15) * 2)) }
+        if case .rateLimited(let retry) = error {
+            // Transient: keep the last good numbers on screen, marked as the old numbers they are, and try again
+            // later. This branch used to set `.ready(cached)`, which presented them as a live reading everywhere
+            // (ToolStatus.rateLimited says where). The wait is clamped like its neighbours' because it is the
+            // only one a vendor sets: a `Retry-After: 1800` was honoured verbatim and held the reading for half
+            // an hour. The clamp is in rateLimitWait, so the log line above, the footer and the probe all name
+            // the wait the app really takes.
+            return ProviderError.rateLimitWait(retryAfter: retry)
+        }
+        if error.needsAttention { return 60 }
+        return min(600, max(30, (previous ?? 15) * 2))
     }
 
     /// A good reading: on screen, cached, logged for the drain, watched for its reset, and checked for alerts.
@@ -1146,6 +1186,13 @@ final class UsageStore {
         // came carried the moved instant, and `checkResets`, withdrawing by the pinned window's identifiers at the
         // reset, left them standing. The reading on the ring and in the cache stays as the vendor gave it; only
         // what is planned, watched and remembered from it is pinned.
+        watch(reading, now: now)
+        scheduleResetRefresh(for: reading, now: now)
+        evaluateAlerts(now: now)
+        writeReportIfDue(now: now)
+    }
+
+    private func watch(_ reading: UsageReading, now: Date) {
         for window in NotificationScheduler.pinned(reading, memory: alertMemory, watched: watchedResets).windows {
             let key = AlertMemory.key(reading.tool, window)
             if let watch = WatchedReset.watch(reading.tool, window, now: now) {
@@ -1154,9 +1201,6 @@ final class UsageStore {
                 watchedResets[key] = nil
             }
         }
-        scheduleResetRefresh(for: reading, now: now)
-        evaluateAlerts(now: now)
-        writeReportIfDue(now: now)
     }
 
     /// Extra-usage credits rose since the last reading: remember it, log it with the plan windows beside it, and
@@ -1328,10 +1372,13 @@ final class UsageStore {
         var drains: [DrainLog.Key: Drain] = [:]
         var series: [DrainLog.Key: [Double?]] = [:]
         var runOuts: [DrainLog.Key: RunOutInterval] = [:]
+        let accountWindows = accountReadings.reduce(into: [DrainLog.Key: LimitWindow]()) { found, reading in
+            for window in reading.windows { found[DrainLog.Key(tool: reading.tool, window: window.id)] = window }
+        }
         for (key, samples) in drainSamples {
             if let drain = DrainLog.drain(samples, now: now) { drains[key] = drain }
             series[key] = DrainLog.hourly(samples, now: now)
-            if let window = statuses[key.tool]?.reading?.windows.first(where: { $0.id == key.window }), !window.isComparison,
+            if let window = accountWindows[key] ?? statuses[key.tool]?.reading?.windows.first(where: { $0.id == key.window }), !window.isComparison,
                let used = window.usedFraction, let resetsAt = window.resetsAt,
                let interval = RunOutInterval.estimate(samples: samples, usedFraction: used, resetsAt: resetsAt, now: now, period: window.periodDuration,
                                                       peak: prefs.peakHours(for: key.tool)) {
@@ -1372,7 +1419,7 @@ final class UsageStore {
     /// assistant (the burn across every card) belongs to no page and stays.
     private func evaluateAlerts(now: Date = Date()) {
         guard prefs.notificationsEnabled else { return }
-        var readings = readyReadings.filter { prefs.notifiesLimits(of: $0.tool) }
+        var readings = (readyReadings + readyAccounts.map(\.tagged)).filter { prefs.notifiesLimits(of: $0.tool) }
             .map { NotificationScheduler.pinned($0, memory: alertMemory, watched: watchedResets) }
         if let budget = NotificationScheduler.budgetReading(cost: prefs.showSpend ? cost : nil, monthlyUSD: prefs.monthlyBudgetUSD, weeklyUSD: prefs.weeklyBudgetUSD, now: now) {
             readings.append(budget)
@@ -1589,6 +1636,7 @@ final class UsageStore {
         for tool in ToolID.allCases where isShown(tool) {
             startLoop(tool)
         }
+        for account in meteredAccounts { Task { await refresh(account, force: true) } }
     }
 
     // MARK: - Environment
@@ -1615,6 +1663,7 @@ final class UsageStore {
                 guard !Task.isCancelled, let self else { return }
                 self.sweepSessions()
                 self.checkResets()
+                await self.pollAccounts()
             }
         }
     }
@@ -2290,10 +2339,12 @@ final class UsageStore {
             Oracle.shared.emit("session", ["action": "trouble", "session": trouble.session.id, "kind": trouble.trouble.name])
             if prefs.notifySessionTrouble, prefs.notifiesSessions(of: tool) { deliverSessionEvent(.trouble(trouble.trouble), trouble.session) }
         }
+        let account = noteAccount(message.account, of: tool, now: now)
         guard isShown(tool) else { return }
         if let news = NotchNews.from(message, outcome: outcome, now: now) { announce(news, now: now) }
         if outcome.limitHit != nil, prefs.notificationsEnabled, prefs.notifiesLimits(of: tool) {
-            let reading = status(tool).reading.map { NotificationScheduler.pinned($0, memory: alertMemory, watched: watchedResets) }
+            let hit = account.map { account in accountStatuses[account.id]?.reading.map { tagged($0, of: account) } } ?? status(tool).reading
+            let reading = hit.map { NotificationScheduler.pinned($0, memory: alertMemory, watched: watchedResets) }
             let plan = NotificationScheduler.planLimitHit(memory: alertMemory, tool: tool, reading: reading, now: now, options: alertOptions)
             remember(plan.memory)
             send(plan.alerts)
@@ -2304,7 +2355,7 @@ final class UsageStore {
             if heardBefore.map({ now.timeIntervalSince($0) >= Hook.batchSlack }) ?? true { reschedule() }
             return
         }
-        refreshAfterHook(tool, urgent: outcome.limitHit != nil || outcome.quotaResumed, now: now)
+        refreshAfterHook(tool, account: account, urgent: outcome.limitHit != nil || outcome.quotaResumed, now: now)
     }
 
     /// An event from an assistant whose sessions are not read (Preferences.sessionReadingOff): it is still proof
@@ -2331,14 +2382,22 @@ final class UsageStore {
         // itself (`hitRateLimit`, `resumesFromQuota`) where the read path reads it off the tracker's outcome: the
         // meter refreshes at once for either, as it does with the sessions read, rather than waiting out the
         // spacing on the one event that says the figure on the ring is wrong.
-        refreshAfterHook(tool, urgent: message.hitRateLimit || message.resumesFromQuota, now: now)
+        refreshAfterHook(tool, account: noteAccount(message.account, of: tool, now: now), urgent: message.hitRateLimit || message.resumesFromQuota, now: now)
     }
 
     /// A hook event's refresh of its own tool's meter: at once for a limit hit or a quota resume, otherwise at
     /// most every `hookRefreshSpacing`. With another user at the Mac the spacing is the polling ceiling, as the
     /// timer's is (PollingPolicy): a switched-out login's agents fire hooks all day, and each one was a read of
     /// the meter every 30 seconds for a panel nobody could see.
-    private func refreshAfterHook(_ tool: ToolID, urgent: Bool, now: Date) {
+    ///
+    /// A session of another login moves that login's meter and not the tool's own, so it is that one that is read,
+    /// at the spacing every unforced read of it keeps (`refresh(_:force:interactive:)`).
+    private func refreshAfterHook(_ tool: ToolID, account: ToolAccount?, urgent: Bool, now: Date) {
+        if let account {
+            guard urgent || !sessionInactive else { return }
+            Task { await refresh(account, force: urgent) }
+            return
+        }
         let spacing = sessionInactive ? PollingPolicy.ceiling : Self.hookRefreshSpacing
         if urgent || (lastHookRefresh[tool].map({ now.timeIntervalSince($0) >= spacing }) ?? true) {
             lastHookRefresh[tool] = now
@@ -2964,7 +3023,10 @@ final class UsageStore {
         Oracle.shared.emit("statusline", ["context": message.contextUsed.map(Oracle.fraction) as Any, "windows": message.windows.map(\.id),
                                           "session": message.sessionID as Any, "model": message.model as Any, "branch": message.branch as Any,
                                           "cacheMisses": message.promptCache?.misses as Any])
-        statusline = message
+        // A line from another login's session is about that login: its windows, its context and its cost all stay off
+        // the tool's own card, whether the login is on or off.
+        let account = noteAccount(message.account, of: .claude, now: now)
+        if account == nil { statusline = message }
         lastHook[.claude] = now
         lastActivity[.claude] = now
         // The session's name is shown under the same setting as the prompt title (hookReceived drops that one), and
@@ -2977,6 +3039,10 @@ final class UsageStore {
                                 promptCache: message.promptCache, contextUsed: message.contextUsed, now: now)
         }
         guard isShown(.claude) else { return }
+        if let account {
+            statuslineReceived(message, for: account, now: now)
+            return
+        }
         if let reading = statuslineReading(now: now) {
             adopt(reading, now: now)
         }
@@ -2988,6 +3054,351 @@ final class UsageStore {
         guard prefs.enabledTools.contains(tool) else { return .off }
         if let cached { return .ready(cached) }
         return .waiting
+    }
+}
+
+// MARK: The other logins (ToolAccounts)
+
+/// What the store keeps of one account's reads beside its status: the provider, when it was last read, and the wait
+/// a failure earned it. One each, so that a vendor's Retry-After for one login never holds back another's.
+struct AccountRead {
+    /// Told apart from the one an account had before it was taken away and added again.
+    let slot = UUID()
+    var provider: any UsageProvider
+    var last: Date?
+    var backoff: TimeInterval = 0
+    var inflight: Task<Void, Never>?
+    /// When this login's own files last changed, or its hook or status line last spoke.
+    var activity: Date?
+    var hook: Date?
+    var sampled: Date?
+    /// The newest status line of this login's sessions.
+    var statusline: Statusline.Message?
+}
+
+extension UsageStore {
+    /// The accounts whose tool is on and which are on themselves.
+    var meteredAccounts: [ToolAccount] {
+        accounts.filter(isMetered)
+    }
+
+    func meteredAccounts(of tool: ToolID) -> [ToolAccount] {
+        meteredAccounts.filter { $0.tool == tool }
+    }
+
+    func isMetered(_ account: ToolAccount) -> Bool {
+        accounts.contains(account) && prefs.enabledTools.contains(account.tool) && !prefs.accounts.off.contains(account.id)
+    }
+
+    /// What the account is called on screen. While figures are kept off a shared screen so is the name, which may be
+    /// an employer's or a client's.
+    func name(of account: ToolAccount) -> String {
+        hidesFigures ? L("Other login") : prefs.accounts.name(of: account)
+    }
+
+    func status(of account: ToolAccount) -> ToolStatus {
+        accountStatuses[account.id] ?? .waiting
+    }
+
+    /// The account's reading under its tool, each window marked and named as the account's.
+    func tagged(_ reading: UsageReading, of account: ToolAccount) -> UsageReading {
+        AccountWindows.tagged(reading, account: account.id, name: name(of: account))
+    }
+
+    /// Every metered account's reading, tagged, whatever state it is in.
+    private var accountReadings: [UsageReading] {
+        meteredAccounts.compactMap { account in accountStatuses[account.id]?.reading.map { tagged($0, of: account) } }
+    }
+
+    /// The accounts the Advisor and the notices may steer by, under the rule `readyReadings` keeps for the tools.
+    private var readyAccounts: [Advisor.Account] {
+        meteredAccounts.compactMap { account in
+            guard isShown(account.tool), let reading = Self.steering(status(of: account)) else { return nil }
+            return Advisor.Account(id: account.id, name: name(of: account), reading: reading, tagged: tagged(reading, of: account))
+        }
+    }
+
+    private static func steering(_ status: ToolStatus) -> UsageReading? {
+        switch status {
+        case .ready(let reading): reading
+        case .rateLimited(_, let cached): cached
+        default: nil
+        }
+    }
+
+    /// The tool's reading as the rings may draw it: its own windows, then every other login's. The readout has one
+    /// state, the tool's own, so an account that has stopped answering is offered with no figure; its card section
+    /// keeps the last one and says how old it is. With no other login this is the tool's own reading, untouched.
+    func ringReading(_ tool: ToolID) -> UsageReading? {
+        let own = status(tool).reading
+        let others = meteredAccounts(of: tool).flatMap { account -> [LimitWindow] in
+            guard let reading = accountStatuses[account.id]?.reading else { return [] }
+            let windows = tagged(reading, of: account).windows
+            return Self.steering(status(of: account)) == nil ? windows.map { $0.withoutFigure() } : windows
+        }
+        guard !others.isEmpty else { return own }
+        guard let own else { return UsageReading(tool: tool, windows: others, plan: nil, fetchedAt: Date(), observedAt: nil) }
+        return own.with(windows: own.windows + others)
+    }
+
+    /// A window the Hide boxes list, and the reading of the login it was found in, whose last window stays shown.
+    struct HideChoice: Identifiable {
+        let window: LimitWindow
+        let reading: UsageReading
+        var id: String { window.id }
+    }
+
+    /// What the Hide boxes list: the tool's own windows, then any that only another login has. A window hidden for
+    /// the tool is hidden for each of its logins, so it is listed once, under the vendor's name for it.
+    func hideChoices(_ tool: ToolID) -> [HideChoice] {
+        var seen: Set<String> = []
+        let readings = [status(tool).reading].compactMap { $0 } + meteredAccounts(of: tool).compactMap { status(of: $0).reading }
+        return readings.flatMap { reading in reading.windows.filter { seen.insert($0.id).inserted }.map { HideChoice(window: $0, reading: reading) } }
+    }
+
+    /// The state a readout is drawn in. The tool's own, with the other logins' windows in its reading; and where the
+    /// tool's own login has nothing to draw and nothing wrong with it, that of the logins that do.
+    func ringStatus(_ tool: ToolID) -> ToolStatus {
+        let own = status(tool)
+        guard !meteredAccounts(of: tool).isEmpty, let reading = ringReading(tool) else { return own }
+        switch own {
+        case .ready, .notInstalled, .waiting, .idle: return .ready(reading)
+        case .off: return own
+        case .needsAttention(let message, _): return .needsAttention(message, cached: reading)
+        case .failed(let message, _): return .failed(message, cached: reading)
+        case .offline: return .offline(cached: reading)
+        case .rateLimited(let message, _): return .rateLimited(message, cached: reading)
+        case .loginIdle(let message, _): return .loginIdle(message, cached: reading)
+        }
+    }
+
+    var accountReports: [UsageReport.Account] {
+        meteredAccounts.map { UsageReport.Account(tool: $0.tool, id: $0.id, name: name(of: $0), status: status(of: $0)) }
+    }
+
+    /// Looks for the other logins again: at launch, on a Refresh, and when their list is on screen in Settings. Off
+    /// the main thread, since it lists the home folder and asks the Keychain whether items exist.
+    func findAccounts() async {
+        guard let accountFinder else { return }
+        let settings = prefs.accounts
+        accountScan += 1
+        let scan = accountScan
+        let found = await Task.detached(priority: .utility) { accountFinder.find(settings) }.value
+        // One that began before a folder was taken away would bring it back.
+        guard scan == accountScan else { return }
+        setAccounts(found)
+    }
+
+    func setAccounts(_ found: [ToolAccount]) {
+        guard found != accounts else { return }
+        let gone = accounts.filter { old in !found.contains { $0.id == old.id } }
+        let new = found.filter { account in !accounts.contains { $0.id == account.id } }
+        for account in gone { forgetReading(of: account) }
+        accounts = found
+        let cached = accountCache.load()
+        for account in new {
+            guard let provider = accountProvider(account) else { continue }
+            accountReads[account.id] = AccountRead(provider: provider)
+            guard isMetered(account) else { continue }
+            accountStatuses[account.id] = cached[account.id].map { .ready($0) } ?? .waiting
+            // A tool with only other logins was not on this Mac as far as `start` could tell.
+            if started, loops[account.tool] == nil, isShown(account.tool) { startLoop(account.tool) }
+            if started { Task { await refresh(account, force: true) } }
+        }
+    }
+
+    func setEnabled(_ account: ToolAccount, _ enabled: Bool) {
+        if enabled {
+            prefs.accounts.off.remove(account.id)
+            guard isMetered(account) else { return }
+            accountStatuses[account.id] = .waiting
+            Task { await refresh(account, force: true, interactive: true) }
+        } else {
+            prefs.accounts.off.insert(account.id)
+            forgetReading(of: account)
+        }
+    }
+
+    /// The name as it is being typed, spaces and all (AccountSettings.name trims it); emptied, the folder's own.
+    func rename(_ account: ToolAccount, to name: String) {
+        prefs.accounts.names[account.id] = name.isEmpty ? nil : String(name.prefix(40))
+    }
+
+    func addAccount(_ tool: ToolID, folder: String) async {
+        let account = ToolAccount(tool: tool, folder: folder, added: true)
+        guard accountFinder?.isOwn(account) != true, !(prefs.accounts.folders[tool.rawValue] ?? []).contains(account.folder) else { return }
+        prefs.accounts.folders[tool.rawValue, default: []].append(account.folder)
+        await findAccounts()
+    }
+
+    /// Takes back a folder the user added. One that is also found by its name stays in the list, as found.
+    func removeAccount(_ account: ToolAccount) async {
+        let left = (prefs.accounts.folders[account.tool.rawValue] ?? []).filter { $0 != account.folder }
+        prefs.accounts.folders[account.tool.rawValue] = left.isEmpty ? nil : left
+        await findAccounts()
+    }
+
+    /// Everything held of an account's meter, for one switched off, taken away or of a tool switched off: the status,
+    /// the cached reading, and its watched resets with the notices they would have withdrawn (`dropWatches`). The
+    /// drain log's rows stay, as a tool's do.
+    private func forgetReading(of account: ToolAccount) {
+        accountStatuses[account.id] = nil
+        accountCache.store(nil, for: account.id)
+        accountReads[account.id]?.statusline = nil
+        accountReads[account.id]?.backoff = 0
+        let prefix = AccountWindows.id("", account: account.id)
+        dropWatches { $0.tool == account.tool && $0.window.id.hasPrefix(prefix) }
+    }
+
+    /// The account a hook's or a status line's tag names, its activity noted; nil for a session of the tool's own
+    /// login and for a tag nothing on this Mac answers to, which is read as it was before there were tags.
+    private func noteAccount(_ tag: String?, of tool: ToolID, now: Date) -> ToolAccount? {
+        guard let tag, let account = accounts.first(where: { $0.id == tag && $0.tool == tool }) else { return nil }
+        accountReads[tag]?.activity = now
+        accountReads[tag]?.hook = now
+        return account
+    }
+
+    /// The status line's windows stand in for the endpoint's here as they do for the tool's own login.
+    private func statuslineReceived(_ message: Statusline.Message, for account: ToolAccount, now: Date) {
+        accountReads[account.id]?.statusline = message
+        guard isMetered(account), message.standsIn(at: now) else { return }
+        let base = accountStatuses[account.id]?.reading ?? UsageReading(tool: account.tool, windows: [], plan: nil, fetchedAt: now, observedAt: nil)
+        adopt(base.replacing(windows: message.windows, fetchedAt: message.receivedAt), of: account, now: now)
+    }
+
+    /// Reads every account that is due. The clock is the thirty-second reset timer rather than a loop each: the
+    /// cadence is the tool's own (PollingPolicy, five minutes and slower when idle, on battery or used up), and half
+    /// a minute's grain on it costs nothing. The reads are started and not waited for: a vendor slow to answer for one
+    /// login must hold up neither the next login's read nor the timer's resets and reminders. One at a time per
+    /// login is `inflight`'s to keep.
+    func pollAccounts(now: Date = Date()) async {
+        for account in meteredAccounts {
+            await sampleActivity(of: account, now: now)
+            if accountDue(account, now: now) { Task { await refresh(account, force: true) } }
+        }
+    }
+
+    private func sampleActivity(of account: ToolAccount, now: Date) async {
+        guard let read = accountReads[account.id], read.sampled.map({ now.timeIntervalSince($0) >= 60 }) ?? true else { return }
+        accountReads[account.id]?.sampled = now
+        let folder = URL(fileURLWithPath: account.folder)
+        let seen = await Task.detached(priority: .utility) { () -> Date? in
+            account.tool == .claude ? AgentActivity.newestClaude(projects: folder.appendingPathComponent("projects"))
+                : AgentActivity.newestCodex(sessions: folder.appendingPathComponent("sessions"), now: now)
+        }.value
+        if let seen, seen > accountReads[account.id]?.activity ?? .distantPast { accountReads[account.id]?.activity = seen }
+    }
+
+    /// Whether the account's next read is due, by the tool's own rules asked with this login's activity and figures.
+    func accountDue(_ account: ToolAccount, now: Date = Date()) -> Bool {
+        guard isMetered(account), let read = accountReads[account.id], read.inflight == nil else { return false }
+        if account.tool == .claude, !prefs.pollClaudeEndpoint { return false }
+        let reading = accountStatuses[account.id]?.reading
+        var inputs = pollingInputs(for: account.tool, base: read.provider.refreshInterval, now: now)
+        inputs.minutesSinceLastAgentActivity = read.activity.map { now.timeIntervalSince($0) / 60 }
+        inputs.hookNudge = read.hook.map { now.timeIntervalSince($0) < PollingPolicy.idleAfter } ?? false
+        let main = reading.flatMap(Advisor.mainWindow)
+        inputs.exhaustedUntil = main.flatMap { ($0.usedFraction ?? 0) >= 1 ? $0.resetsAt : nil }
+        guard case .after(let interval) = PollingPolicy.decide(inputs) else { return false }
+        if read.statusline?.standsIn(at: now) == true { return !statuslineSuffices(for: account, now: now) }
+        guard let last = read.last else { return true }
+        // A window that has reset since the last read is read at once, as a tool's own reset timer does.
+        let passed = reading?.windows.contains { window in
+            guard window.usedFraction != nil, let resetsAt = window.resetsAt?.addingTimeInterval(Self.resetRefreshDelay) else { return false }
+            return resetsAt > last && resetsAt <= now
+        } ?? false
+        return now >= last.addingTimeInterval((passed ? 60 : interval) + read.backoff)
+    }
+
+    /// A fresh status line has this login's windows and the endpoint nothing due to add to them
+    /// (PollingPolicy.endpointDue): the endpoint is left alone, as it is for the tool's own login.
+    private func statuslineSuffices(for account: ToolAccount, now: Date) -> Bool {
+        guard let read = accountReads[account.id], let line = read.statusline, line.standsIn(at: now) else { return false }
+        return !(PollingPolicy.endpointDue(besideStatusline: line.windows, reading: accountStatuses[account.id]?.reading, lastEndpointRead: read.last,
+                                           lastReadFailed: read.backoff > 0, now: now).map { $0 <= now } ?? false)
+    }
+
+    /// The card's Refresh: the tool's own login, then the others.
+    func refreshLogins(of tool: ToolID) async {
+        await refresh(tool, force: true, interactive: true)
+        await findAccounts()
+        for account in meteredAccounts(of: tool) { await refresh(account, force: true, interactive: true) }
+    }
+
+    /// One read of one account, under the rules `refresh(_:force:interactive:)` keeps for a tool: an unforced read at
+    /// most once a minute, one read at a time, a read the user asked for waits its turn rather than being lost, and any
+    /// other leaves the endpoint alone while the status line reports, whether a timer or a hook asked for it.
+    func refresh(_ account: ToolAccount, force: Bool = false, interactive: Bool = false) async {
+        guard isMetered(account), var read = accountReads[account.id] else { return }
+        if !force, let last = read.last, Date().timeIntervalSince(last) < 60 { return }
+        if let running = read.inflight {
+            guard interactive else { return }
+            await running.value
+            guard let current = accountReads[account.id], current.inflight == nil, isMetered(account) else { return }
+            read = current
+        }
+        if !interactive, statuslineSuffices(for: account, now: Date()) { return }
+        guard account.tool != .claude || prefs.pollClaudeEndpoint else {
+            if accountStatuses[account.id]?.reading == nil {
+                accountStatuses[account.id] = .idle(L("Claude's usage endpoint is not polled; install the status line and run a turn for a reading"))
+            }
+            return
+        }
+        let (provider, slot) = (read.provider, read.slot)
+        let task = Task { await self.read(account, from: provider, slot: slot, interactive: interactive) }
+        accountReads[account.id]?.inflight = task
+        await task.value
+    }
+
+    /// `slot` is the account's as it was when the read began. One taken away and added again since has another, and
+    /// the old read then has no say in it: not its answer, nor whether a read is under way.
+    private func read(_ account: ToolAccount, from provider: any UsageProvider, slot: UUID, interactive: Bool) async {
+        guard accountReads[account.id]?.slot == slot else { return }
+        defer { if accountReads[account.id]?.slot == slot { accountReads[account.id]?.inflight = nil } }
+        accountReads[account.id]?.last = Date()
+        let outcome: Result<UsageReading, any Error>
+        do { outcome = .success(try await provider.fetch(interactive: interactive)) } catch { outcome = .failure(error) }
+        // Switched off, or its folder gone, while the read was out: the answer is dropped (see `read(_:from:interactive:)`).
+        guard isMetered(account), accountReads[account.id]?.slot == slot else { return }
+        let cached = accountStatuses[account.id]?.reading
+        let line = accountReads[account.id]?.statusline.flatMap { $0.standsIn(at: Date()) ? $0 : nil }
+        // The id and never the name or the folder: the log is what a bug report carries.
+        let label = "\(account.tool.rawValue) account \(account.id)"
+        switch outcome {
+        case .success(let reading):
+            log.info("\(label, privacy: .public) usage -> \(Probe.describe(reading), privacy: .public)")
+            accountReads[account.id]?.backoff = 0
+            adopt(line.map { reading.replacing(windows: $0.windows, fetchedAt: $0.receivedAt) } ?? reading, of: account)
+        case .failure(let error):
+            let known = (error as? ProviderError) ?? ProviderError.offline(from: error)
+            log.error("\(label, privacy: .public) failed: \(known?.message ?? error.localizedDescription, privacy: .public)")
+            let previous = accountReads[account.id]?.backoff
+            accountReads[account.id]?.backoff = Self.backoff(after: known ?? .unavailable(error.localizedDescription), previous: previous.flatMap { $0 > 0 ? $0 : nil })
+            // A fresh status line's windows are still good beside a read that failed.
+            guard line == nil else { return }
+            accountStatuses[account.id] = known.map { ToolStatus($0, cached: cached) } ?? .failed(error.localizedDescription, cached: cached)
+        }
+    }
+
+    /// An account's good reading: on screen, cached, logged for the drain, paced, watched and checked for notices the
+    /// way `adopt` treats a tool's own, through the same code and under the account's own window ids. What it leaves
+    /// out is what is the tool's alone: the extra-usage notice, which keeps one memory, and the settling of ring
+    /// picks made before there were accounts.
+    private func adopt(_ reading: UsageReading, of account: ToolAccount, now: Date = Date()) {
+        accountStatuses[account.id] = .ready(reading)
+        accountCache.store(reading, for: account.id)
+        lastUpdated = now
+        let named = tagged(reading, of: account)
+        recordDrain(named, now: now)
+        let paced = RecentPace.apply(named, samples: drainSamples, now: now)
+        if paced != named {
+            let windows = zip(reading.windows, paced.windows).map { $0.pacing(at: $1.recentRate) }
+            accountStatuses[account.id] = .ready(reading.with(windows: windows))
+        }
+        watch(paced, now: now)
+        evaluateAlerts(now: now)
+        writeReportIfDue(now: now)
     }
 }
 

@@ -1,12 +1,12 @@
 import Foundation
 
 /// One block of an assistant's own page (SettingsPane.agent), in the order the page draws them: what it is and
-/// whether it is on, its rings and windows, its hook, its sessions, its notices, and where its figures come from.
-/// The last is two blocks of one `Section`: the rows *Where each window comes from* folds away (`sourcesDetail`)
+/// whether it is on, its rings and windows, its other logins, its hook, its sessions, its notices, and
+/// where its figures come from. The last is two blocks of one `Section`: the rows *Where each window comes from* folds away (`sourcesDetail`)
 /// apart from the switches under it (`sources`), because a search that lands inside the disclosure has to open
 /// it and one that lands on the Keychain picker under it must not.
 enum AgentBlock: CaseIterable, Hashable {
-    case overview, windows, hook, sessions, notifications, sources, sourcesDetail
+    case overview, windows, accounts, hook, sessions, notifications, sources, sourcesDetail
 }
 
 /// The block a Settings row sits in: one of the `Section`s `SettingsView.paneContent` composes, the Diagnostics
@@ -127,6 +127,7 @@ enum SettingsSearch {
         add(.overview, tool.productName, L("Show %@ on the panel and the rings", tool.displayName))
         add(.windows, L("Rings and windows"), L("Outer ring"), L("Inner ring"), L("Third ring"), L("Hide"), L("Pin to menu bar"), L("Peak hours"))
         if tool.reportsCost { add(.windows, L("In the Cost card")) }
+        if ToolAccount.tools.contains(tool) { add(.accounts, L("Other logins"), L("Add a login's folder…")) }
         if let vendor = HookVendor.vendor(for: tool) {
             add(.hook, vendor.shape == .pluginModule ? L("OpenCode plugin") : L("%@ hook", vendor.displayName))
         }
