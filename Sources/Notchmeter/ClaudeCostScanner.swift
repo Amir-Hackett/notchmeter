@@ -824,9 +824,22 @@ struct CostHistory: Sendable {
             hashes.keys.max().map { Seal(through: $0, sum: hashes.values.reduce(0, &+)) }
         }
 
-        /// True when the turns up to the seal's moment are exactly the ones it was made from.
+        /// What the turns up to the seal's moment come to beyond it: nothing when they are the ones it was made from.
+        private func excess(over seal: Seal) -> UInt64 {
+            hashes.reduce(0) { $1.key <= seal.through ? $0 &+ $1.value : $0 } &- seal.sum
+        }
+
+        /// True when every turn the seal was made from is still here, and at most one more is that started before the
+        /// last of them and finished after it. The excess is then that turn's own hash, which is here to be found. A
+        /// turn deleted or replaced leaves an excess that is no turn's.
         func holds(_ seal: Seal) -> Bool {
-            hashes.reduce(0) { $1.key <= seal.through ? $0 &+ $1.value : $0 } == seal.sum
+            let excess = excess(over: seal)
+            return excess == 0 || hashes.contains { $0.key <= seal.through && $0.value == excess }
+        }
+
+        /// True when that one turn is here, so the seal is due to be made again with it in.
+        func outgrows(_ seal: Seal) -> Bool {
+            excess(over: seal) != 0 && holds(seal)
         }
     }
 
@@ -872,8 +885,8 @@ struct CostHistory: Sendable {
         ///
         /// The seal settles it. Every turn this line counted is still there and unchanged, so whatever moved the
         /// figure was the price, and a turn deleted or replaced breaks the seal whatever the tokens and the rates say.
-        /// So does a turn that finished after the last scan before the price changed (`isOutgrown` takes in the others).
-        /// That day keeps the larger figure: where the two cannot be told apart, nothing is lowered.
+        /// One turn that finished late is told from those (`Turns.holds`); two between one scan and the next are not,
+        /// and that day keeps the larger figure: where the two cannot be told apart, nothing is lowered.
         ///
         /// A line written before 0.9.42 has no seal, and two things stand in for it. `fresh` counts every token this
         /// line did, bucket by bucket and model by model; and the two were priced under different tables, or this line
@@ -896,12 +909,11 @@ struct CostHistory: Sendable {
                 && byModelTokens.allSatisfy { (fresh.byModelTokens[$0.key] ?? 0) >= $0.value }
         }
 
-        /// True when `fresh` counts a turn the seal does not, at a time the seal already covers: one still being written
-        /// when this line was. It can cost too little to be worth a line of its own, and the seal would then pass it off
-        /// as a deleted turn at the next corrected price. Only a day that has lost nothing is taken, in dollars or tokens.
+        /// True when `fresh` is this line's turns and one more, at a time its seal already covers. That turn can cost too
+        /// little to be worth a line, but the seal has room for one, so the line is written for the seal's sake.
         func isOutgrown(by fresh: Record) -> Bool {
-            guard let seal, fresh.cost >= cost, fresh.tokens.covers(tokens) else { return false }
-            return !fresh.turns.holds(seal)
+            guard let seal, fresh.cost >= cost else { return false }
+            return fresh.turns.outgrows(seal)
         }
 
         mutating func add(_ other: Record) {

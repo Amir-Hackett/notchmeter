@@ -174,6 +174,33 @@ import Testing
         let corrected = try save(record([early, unpriced, late], rate: 1))
         #expect(corrected.lines == 4)
         #expect(abs((corrected.day?.cost ?? 0) - 1.0001) < 0.000001)
+        // Every turn gone and another of the same size here, at an earlier time: no growth, and no later price lowers it.
+        let kept = corrected.day?.seal
+        let other = [(minute: 0.7, input: 1_000_000, priced: true), (minute: 0.8, input: 100, priced: true), (minute: 0.9, input: 5_000, priced: false)]
+        for rate in [1, 0.5] {
+            let replaced = try save(record(other, rate: rate))
+            #expect(replaced.lines == 4)
+            #expect(replaced.day?.seal == kept)
+        }
+    }
+
+    /// The seal's own rule: all of its turns, and at most one more ahead of the last of them.
+    @Test func aSealHoldsWithOneLateTurnAndNeverWithOneMissing() throws {
+        let day = DateParsing.iso8601("2026-12-20T00:00:00Z")!
+        func turns(_ list: [(minute: Double, input: Int)]) -> CostHistory.Turns {
+            var turns = CostHistory.Turns()
+            for turn in list { turns.add(at: day.addingTimeInterval(turn.minute * 60), TokenBreakdown(input: turn.input), ["m"]) }
+            return turns
+        }
+        let seal = try #require(turns([(1, 10), (5, 20)]).seal)
+        #expect(turns([(1, 10), (5, 20), (6, 1), (7, 1)]).holds(seal))
+        #expect(!turns([(1, 10), (5, 20), (6, 1)]).outgrows(seal))
+        #expect(turns([(1, 10), (3, 7), (5, 20)]).holds(seal))
+        #expect(turns([(1, 10), (3, 7), (5, 20)]).outgrows(seal))
+        for changed in [[(1, 10)], [(5, 20)], [(3, 10), (5, 20)], [(1, 11), (5, 20)], [(1, 10), (3, 20)], [(3, 7), (5, 20)], [(1, 10), (3, 7), (4, 7), (5, 20)], []] as [[(minute: Double, input: Int)]] {
+            #expect(!turns(changed).holds(seal), "\(changed)")
+            #expect(!turns(changed).outgrows(seal), "\(changed)")
+        }
     }
 
     /// The file exists but cannot be opened for writing. The days already in it must survive; the new ones may wait.
