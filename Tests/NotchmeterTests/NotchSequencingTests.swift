@@ -168,6 +168,54 @@ import Testing
     }
 }
 
+/// The one ask for a star (StarAsk), on the controller: it is spent by the opening that draws it and by no other.
+@MainActor @Suite(.serialized) struct StarAskAndThePanel {
+    static let suite = "NotchmeterTests.starAskPanel"
+
+    @Test func aHoverOnAPeekLeavesItForTheNextOpening() async throws {
+        let now = Date()
+        let (store, prefs) = DemoFixtures.store(now: now, moment: .justFinished, suite: Self.suite)
+        defer { UserDefaults.standard.removePersistentDomain(forName: Self.suite) }
+        store.screenIsShared = { false }
+        store.canPeek = { true }
+        store.announceNews = { _ in }
+        prefs.notchNews = true
+        prefs.firstAnswerAt = now.addingTimeInterval(-48 * 3600)
+        func panel() throws -> NotchController {
+            let controller = NotchController(screen: try #require(NSScreen.screens.first), store: store, prefs: prefs, actions: NotchActions())
+            controller.carryOut = { _ in }
+            return controller
+        }
+        /// Off the active Space while the opening is decided, so that it refreshes nothing (NotchSequencing), and on it
+        /// by the time it is drawn.
+        func open(_ controller: NotchController, _ cause: PanelCause) async {
+            controller.hover.isOffScreen = { true }
+            controller.expandNow(cause: cause)
+            controller.hover.isOffScreen = { false }
+            for _ in 0..<5 {
+                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        store.announce(try #require(DemoFixtures.news(in: store, moment: .justFinished, now: now)))
+        #expect(store.peek != nil)
+        let first = try panel()
+        await open(first, .dwell)
+        #expect(store.attentionNotice != nil, "the hover opened on the session's notice")
+        #expect(!prefs.starAsked, "which draws no ask, so none is spent")
+
+        store.attentionNotice = nil
+        let second = try panel()
+        await open(second, .click)
+        #expect(store.showsStarAsk(on: second.panelID))
+
+        // Another display chosen: the presenters are built again, and nothing of the old one's is on the new.
+        let rebuilt = try panel()
+        await open(rebuilt, .click)
+        #expect(!store.showsStarAsk(on: rebuilt.panelID))
+    }
+}
+
 /// A plan shown on a row (View Plan) is let go when the panel it was shown in has closed, and kept while another
 /// display's panel is still open to show it.
 @MainActor @Suite(.serialized) struct PlanPreviewAndThePanelClosing {

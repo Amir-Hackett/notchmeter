@@ -364,6 +364,8 @@ final class UsageStore {
     var attentionNotice: AttentionNotice?
     /// Where the last dropped file went (FileDrop), shown on the panel for FileDrop.Notice.duration.
     var dropNotice: FileDrop.Notice?
+    /// The panel the one ask for a star is on (StarAsk), by its controller's `panelID`; nil when it is on none.
+    private(set) var starAskPanel: UUID?
     /// The Sessions card's open lists, as "<session id>/agents" or "<session id>/todos" (SessionsCard.listKey).
     /// Held here and not as a row's own state because the panel is sized from a separate measuring copy of its
     /// content (NotchController.expandedContentSize): a list opened in view state alone grew the drawn card and
@@ -438,6 +440,9 @@ final class UsageStore {
     /// Opens a plan file in Cursor and says whether it could (CursorPlanOpener, `cursorPlanAction`); a test swaps it
     /// so that no app is launched.
     @ObservationIgnored var openPlan: (String) -> Bool = { CursorPlanOpener.open($0) }
+    /// Whether the screen is being shared, asked of the window server on the spot: `screenCaptured` follows it only
+    /// while *Hide figures while screen sharing* is on, and the ask for a star keeps off a shared screen either way.
+    @ObservationIgnored var screenIsShared: () -> Bool = { ScreenCapture.isCaptured() }
     /// Whether a panel is open on any display; wired by the app delegate to its presenters (`panelClosed`).
     @ObservationIgnored var panelIsOpen: () -> Bool = { false }
     /// Reads what View Plan shows of a plan file, or nil for one that is gone, not one of Cursor's own, or says
@@ -712,6 +717,9 @@ final class UsageStore {
 
     func setScreenCaptured(_ captured: Bool) {
         if screenCaptured != captured { screenCaptured = captured }
+        // The line leaves the panel with this, and its own watch with it (`watchStarAsk`), so it is ended here: it must
+        // not come back when the sharing stops.
+        if captured, starAskPanel != nil { starAskPanel = nil }
     }
 
     func setFooterNote(_ note: String?) {
@@ -2958,6 +2966,7 @@ final class UsageStore {
         // waiting as for a pass, because the terminal is asking or has moved on, not acting on this.
         let delivered = reply.map { $0.answer(Hook.Answer.line(for: decision)) } ?? true
         let behavior = delivered ? decision.behavior : "lost"
+        if delivered, decision != .pass, prefs.firstAnswerAt == nil { prefs.firstAnswerAt = now }
         let session = sessions.resolve(requestID: requestID, resumes: delivered && decision != .pass, now: now)
         log.info("decision \(behavior, privacy: .public) for a \(kind ?? "gone", privacy: .public) request")
         Oracle.shared.emit("decision", Self.decisionFields(request: requestID, kind: kind, behavior: behavior, session: session?.id,
@@ -3998,9 +4007,61 @@ extension UsageStore {
     /// A panel has closed and gone from the screen (NotchController.compact, EdgePanelController.act). A plan shown
     /// on a row is a reading of its file from when it was opened, so once no panel is left open to show it, it is
     /// let go, and the next View Plan reads the file as it is then. One open on another display keeps it.
-    func panelClosed() {
+    func panelClosed(_ panel: UUID) {
+        endStarAsk(on: panel)
         guard !panelIsOpen() else { return }
         closePlanPreviews()
+    }
+
+    /// `panel` is being drawn open, and what it opens on is settled. The ask for a star goes on it if it is due, and
+    /// is spent by that: a panel closed before it was read is not a reason to ask twice. It is this opening's alone,
+    /// so one left on the panel by an opening whose close was overtaken goes first.
+    func panelOpens(_ panel: UUID, cause: PanelCause, now: Date = Date()) {
+        endStarAsk(on: panel)
+        guard StarAsk.mayAsk(on: cause) else { return }
+        let busy = panelOpenedForPrompt || attentionNotice != nil || somethingWaits(now: now)
+        guard StarAsk.due(answered: prefs.firstAnswerAt, asked: prefs.starAsked, busy: busy, hidden: screenCaptured || screenIsShared(), now: now)
+        else { return }
+        prefs.starAsked = true
+        starAskPanel = panel
+        Oracle.shared.emit("starAsk", ["action": "shown"])
+    }
+
+    /// `panel` has closed, or was taken off the screen without closing (a full-screen app, another display chosen).
+    func endStarAsk(on panel: UUID) {
+        if starAskPanel == panel { starAskPanel = nil }
+    }
+
+    /// Whether `panel` draws the ask: never under a request that arrived while it was up, nor on a shared screen.
+    func showsStarAsk(on panel: UUID?) -> Bool {
+        guard let panel, starAskPanel == panel else { return false }
+        return !screenCaptured && !somethingWaits(now: Date())
+    }
+
+    /// Runs for as long as `panel` draws the ask, and ends it for good when that stops, whatever stopped it: the screen
+    /// begins to be shared, a request takes its place, or the line leaves the panel, which cancels this. A line that
+    /// has gone never returns, so it cannot return to a screen that was shared meanwhile.
+    func watchStarAsk(on panel: UUID?, every interval: Duration = .seconds(2)) async {
+        while showsStarAsk(on: panel), !Task.isCancelled, !screenIsShared() {
+            try? await Task.sleep(for: interval)
+        }
+        if let panel { endStarAsk(on: panel) }
+    }
+
+    private func somethingWaits(now: Date) -> Bool {
+        !sessions.pending(now: now).isEmpty || cursorCards.contains { !$0.value.isEmpty }
+    }
+
+    /// The panel's link and Settings › About's, which answers the ask before it is made.
+    func openRepository() {
+        starAskPanel = nil
+        prefs.starAsked = true
+        openURL(AppInfo.repositoryURL)
+    }
+
+    func dismissStarAsk() {
+        starAskPanel = nil
+        Oracle.shared.emit("starAsk", ["action": "dismissed"])
     }
 
     /// A plan shown on a row whose chat has since made another, or has none now, is let go: the row no longer

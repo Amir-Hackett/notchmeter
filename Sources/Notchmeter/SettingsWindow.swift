@@ -1998,7 +1998,10 @@ struct SettingsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The one ask the app makes, kept to the About footer where a happy user is already looking, in the
+            Button(L("Star on GitHub")) { store.openRepository() }
+                .buttonStyle(.link)
+                .font(.caption2)
+            // The one ask for money the app makes, kept to the About footer where a happy user is already looking, in the
             // same quiet type as the version line: the app is free and stays free, and a button any louder than
             // this would make it read as if it were not.
             Button(L("Support %@…", AppInfo.name)) { NSWorkspace.shared.open(AppInfo.supportURL) }

@@ -790,6 +790,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "支持 %@…";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ 免費且開放原始碼。在 GitHub 上給一顆星，能幫助更多人發現它。";
+"Star on GitHub" = "在 GitHub 上加星";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "一個可自訂金額的自願支持頁面。應用程式內沒有任何功能被保留，付款後也不會有任何改變。";
 "Show over the full-screen app" = "在此全螢幕 App 之上顯示";
 "Always show over %@" = "一律在 %@ 之上顯示";

@@ -790,6 +790,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "Ủng hộ %@…";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ miễn phí và là mã nguồn mở. Một ngôi sao trên GitHub giúp người khác tìm thấy nó.";
+"Star on GitHub" = "Gắn sao trên GitHub";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "Một trang ủng hộ tùy chọn, trả bao nhiêu tùy bạn. Không có tính năng nào trong ứng dụng bị giữ lại, và không có gì thay đổi sau khi bạn trả.";
 "Show over the full-screen app" = "Hiện trên ứng dụng toàn màn hình này";
 "Always show over %@" = "Luôn hiện trên %@";

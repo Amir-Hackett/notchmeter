@@ -790,6 +790,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "%@ を支援する…";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ は無料のオープンソースです。GitHub でスターを付けると、ほかの人が見つけやすくなります。";
+"Star on GitHub" = "GitHub でスターを付ける";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "任意の金額で支援できるページです。アプリの機能に制限はなく、支払い後も何も変わりません。";
 "Show over the full-screen app" = "このフルスクリーンアプリの上に表示";
 "Always show over %@" = "%@ の上には常に表示";

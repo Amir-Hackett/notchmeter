@@ -807,6 +807,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "Support %@…";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@ is free and open source. A star on GitHub helps other people find it.";
+"Star on GitHub" = "Star on GitHub";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay.";
 "Show over the full-screen app" = "Show over the full-screen app";
 "Always show over %@" = "Always show over %@";

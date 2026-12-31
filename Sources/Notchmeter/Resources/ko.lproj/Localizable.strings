@@ -790,6 +790,8 @@
 
 /* Settings › About: the optional support link (SettingsWindow) */
 "Support %@…" = "%@ 후원하기…";
+"%@ is free and open source. A star on GitHub helps other people find it." = "%@은(는) 무료 오픈 소스입니다. GitHub에 스타를 남기면 다른 사람들이 찾는 데 도움이 됩니다.";
+"Star on GitHub" = "GitHub에서 스타 남기기";
 "An optional pay-what-you-want page. Nothing in the app is held back, and nothing changes after you pay." = "원하는 금액으로 후원할 수 있는 선택 사항 페이지입니다. 앱의 어떤 기능도 제한되지 않으며, 후원 후에도 달라지는 것은 없습니다.";
 "Show over the full-screen app" = "이 전체 화면 앱 위에 표시";
 "Always show over %@" = "%@ 위에는 항상 표시";

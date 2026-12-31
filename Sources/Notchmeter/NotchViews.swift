@@ -1228,6 +1228,8 @@ struct NotchExpandedView: View {
     /// The panel under the notch is told what it was open on once it has begun to close (PanelLeaving); every other
     /// build of this view reads the store.
     var leaving: PanelLeaving? = nil
+    /// The panel this is drawn in, for what belongs to one panel alone (StarAsk); an image of the panel is in none.
+    var panelID: UUID? = nil
     @State private var contentHeight: CGFloat = 0
     /// Set as the live panel appears, which is what starts the stagger.
     @State private var appeared = false
@@ -1459,6 +1461,12 @@ struct NotchExpandedView: View {
                         }
                     }
                     .modifier(PanelEntranceStep(index: index, arrived: arrived))
+                }
+                if store.showsStarAsk(on: panelID) {
+                    StarAskLine(open: { store.openRepository() }, dismiss: { store.dismissStarAsk() })
+                        .padding(.horizontal, prefs.density.cardPadding)
+                        .modifier(PanelEntranceStep(index: parts.count, arrived: arrived))
+                        .task { await store.watchStarAsk(on: panelID) }
                 }
             }
         }

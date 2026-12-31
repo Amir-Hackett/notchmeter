@@ -80,7 +80,7 @@ enum SettingsSearch {
             L("Show the welcome tour again"), L("Offer the usage card after an update"))
         add(.updates, L("Updates"), L("Check for updates automatically"), L("Download updates automatically"), L("Beta updates"),
             L("Check for Updates…"))
-        add(.about, L("Version %@", AppInfo.version), L("Send Feedback…"), L("Support %@…", AppInfo.name))
+        add(.about, L("Version %@", AppInfo.version), L("Send Feedback…"), L("Star on GitHub"), L("Support %@…", AppInfo.name))
         add(.theme, L("Theme"), L("Surface"), L("Material"), L("Accent"), L("Usage style"), L("Draw hour limits on a clock"))
         add(.panel, L("Appearance"), L("Panel"), L("Readouts"), L("When crowded"), L("Show details"), L("Position"), L("Display"),
             L("Show"), L("Hover delay"), L("Show reset countdown beside the figures"), L("Show the main figure beside the rings"),
