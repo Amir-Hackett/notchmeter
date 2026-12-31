@@ -1461,7 +1461,7 @@ struct NotchExpandedView: View {
                     StarAskLine(open: { store.openRepository() }, dismiss: { store.dismissStarAsk() })
                         .padding(.horizontal, prefs.density.cardPadding)
                         .modifier(PanelEntranceStep(index: parts.count, arrived: arrived))
-                        .task { await store.watchStarAsk() }
+                        .task { await store.watchStarAsk(on: panelID) }
                 }
             }
         }

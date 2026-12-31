@@ -161,7 +161,7 @@ import Testing
             store.panelOpens(panel, cause: .click)
             #expect(store.showsStarAsk(on: panel))
             store.screenIsShared = { true }
-            await store.watchStarAsk(every: .milliseconds(1))
+            await store.watchStarAsk(on: panel, every: .milliseconds(1))
             #expect(!store.showsStarAsk(on: panel), "a share that begins while it is up takes it away")
         }
     }
@@ -175,6 +175,35 @@ import Testing
             store.setScreenCaptured(true)
             #expect(!store.showsStarAsk(on: panel))
             store.setScreenCaptured(false)
+            #expect(!store.showsStarAsk(on: panel))
+        }
+    }
+
+    /// Nor when a request that took its place is answered: the screen may have been shared meanwhile.
+    @Test func itDoesNotComeBackAfterARequest() async throws {
+        try await withStore("interrupted") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            store.panelOpens(panel, cause: .click)
+            #expect(store.showsStarAsk(on: panel))
+            let (reply, peer) = try StoreDecisions.pair()
+            defer { close(peer) }
+            store.hookReceived(HookSocketDecisions.request("r1"), now: Date(), reply: reply)
+            await store.watchStarAsk(on: panel, every: .milliseconds(1))
+            store.decide("r1", .allow)
+            #expect(!store.showsStarAsk(on: panel))
+        }
+    }
+
+    /// The line's removal from the panel cancels its watch, which ends the ask.
+    @Test func aCancelledWatchEndsIt() async throws {
+        try await withStore("cancelled") { store, _, _ in
+            store.prefs.firstAnswerAt = Date().addingTimeInterval(-2 * day)
+            store.panelOpens(panel, cause: .click)
+            let watch = Task { await store.watchStarAsk(on: panel, every: .seconds(60)) }
+            await Task.yield()
+            #expect(store.showsStarAsk(on: panel))
+            watch.cancel()
+            await watch.value
             #expect(!store.showsStarAsk(on: panel))
         }
     }

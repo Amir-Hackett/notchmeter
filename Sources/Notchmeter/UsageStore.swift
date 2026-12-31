@@ -3627,12 +3627,14 @@ extension UsageStore {
         return !screenCaptured && !somethingWaits(now: Date())
     }
 
-    /// Runs for as long as the ask is drawn, and takes it away for good if the screen begins to be shared.
-    func watchStarAsk(every interval: Duration = .seconds(2)) async {
-        while starAskPanel != nil, !Task.isCancelled {
-            if screenIsShared() { starAskPanel = nil }
+    /// Runs for as long as `panel` draws the ask, and ends it for good when that stops, whatever stopped it: the screen
+    /// begins to be shared, a request takes its place, or the line leaves the panel, which cancels this. A line that
+    /// has gone never returns, so it cannot return to a screen that was shared meanwhile.
+    func watchStarAsk(on panel: UUID?, every interval: Duration = .seconds(2)) async {
+        while showsStarAsk(on: panel), !Task.isCancelled, !screenIsShared() {
             try? await Task.sleep(for: interval)
         }
+        if let panel { endStarAsk(on: panel) }
     }
 
     private func somethingWaits(now: Date) -> Bool {
