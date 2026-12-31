@@ -1,17 +1,14 @@
 name: CI
 
 # Pull requests and manual runs only. A merge to main is the same diff the pull request already built, and a tag
-# is gated by release.yml on its own, so building the merge push again only spent macOS minutes, which bill at ten
-# times the Linux rate: two builds a change, about eighty billed minutes, used the month's allowance in a day.
+# is gated by release.yml on its own, so building the merge push again would only repeat the work.
+#
+# Every pull request, with no path filter. `macos-15` is a required check on main, and a pull request whose paths
+# were filtered out never reported it, so one that only touched docs/, packaging/ or site/ could never merge; a
+# manual run on its branch did not count towards it either (#215). The filter was there to save macOS minutes while
+# the repository was private; on a public one the standard runners cost nothing.
 on:
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'packaging/**'
-      # The site is served by Vercel from its own build and shares nothing with the app; a picture or a line of
-      # its CSS was costing a full macOS build, which bills at ten times the Linux rate.
-      - 'site/**'
   workflow_dispatch:
 
 # Checkout, build, test and an artifact upload: nothing here writes to the repository.
