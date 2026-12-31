@@ -61,20 +61,32 @@ import Testing
         #expect(abs(priced(jsonl).cost - 0.0469) < 1e-9)
     }
 
-    /// A cache write is carried through the parse and costs nothing on a row that publishes no write rate, which
-    /// is every row before GPT-5.6.
-    @Test func aCacheWriteIsCarriedAndCostsNothingBeforeGPT56() {
-        let jsonl = [turnContext(model: "gpt-5.3-codex"), record("resp_a", input: 1000, cached: 0, output: 0, write: 50_000)].joined(separator: "\n")
+    /// A cache write is carried through the parse, and on a row that publishes no write rate, which is every row
+    /// before GPT-5.6, writing adds no charge: the tokens are billed as the input they are.
+    @Test func aCacheWriteIsBilledAsInputBeforeGPT56() {
+        let jsonl = [turnContext(model: "gpt-5.3-codex"), record("resp_a", input: 51_000, cached: 0, output: 0, write: 50_000)].joined(separator: "\n")
         let result = priced(jsonl)
         #expect(result.entries.first?.tokens.cacheWrite5m == 50_000)
-        #expect(abs(result.cost - 0.00175) < 1e-9)
+        // 51,000 x $1.75, per million.
+        #expect(abs(result.cost - 0.08925) < 1e-9)
     }
 
     /// From GPT-5.6 the same write is billed, at the rate that row publishes.
     @Test func aCacheWriteIsBilledFromGPT56() {
-        let jsonl = [turnContext(model: "gpt-5.6-luna"), record("resp_a", input: 1000, cached: 0, output: 0, write: 50_000)].joined(separator: "\n")
+        let jsonl = [turnContext(model: "gpt-5.6-luna"), record("resp_a", input: 51_000, cached: 0, output: 0, write: 50_000)].joined(separator: "\n")
         // 1,000 x $0.20 + 50,000 x $0.25, per million.
         #expect(abs(priced(jsonl).cost - 0.0127) < 1e-9)
+    }
+
+    /// `input_tokens` counts the cached tokens and the written ones, so the three input buckets add back up to it and
+    /// no token is billed twice. The figures are OpenAI's own example: 12,000 in, 4,000 read, 7,000 written, 1,000 plain.
+    @Test func aCacheWriteIsInsideTheInputAndIsNotCountedTwice() {
+        let jsonl = [turnContext(model: "gpt-5.6-luna"), record("resp_a", input: 12_000, cached: 4000, output: 300, write: 7000)].joined(separator: "\n")
+        #expect(priced(jsonl).entries.first?.tokens == TokenBreakdown(input: 1000, cacheWrite5m: 7000, cacheRead: 4000, output: 300))
+        // The long-context threshold is on the whole prompt, written tokens included.
+        let long = [turnContext(model: "gpt-5.6-luna"), record("resp_b", input: 300_000, cached: 0, output: 0, write: 200_000)].joined(separator: "\n")
+        // 100,000 x $0.40 + 200,000 x $0.50, per million.
+        #expect(abs(priced(long).cost - 0.14) < 1e-9)
     }
 
     /// Every published cache-write rate is 1.25x that row's uncached input rate, and no earlier row charges for a
@@ -276,6 +288,53 @@ import Testing
         #expect(abs(result.cost - 0.0469) < 1e-9)
     }
 
+    func meta(_ id: String, forkedFrom parent: String? = nil, at: String = "2026-09-01T13:59:00.000Z") -> String {
+        let fork = parent.map { #","forked_from_id":"\#($0)""# } ?? ""
+        return #"{"timestamp":"\#(at)","type":"session_meta","payload":{"id":"\#(id)"\#(fork),"cwd":"/Users/someone/Developer/notchmeter","model_provider":"openai"}}"#
+    }
+
+    /// A `token_count` event with the session's running total, as Codex writes it.
+    func event(total: Int, input: Int, output: Int, at: String = "2026-09-01T14:10:00.000Z") -> String {
+        #"{"timestamp":"\#(at)","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":\#(total),"output_tokens":0,"total_tokens":\#(total)},"last_token_usage":{"input_tokens":\#(input),"output_tokens":\#(output),"total_tokens":\#(input + output)}},"rate_limits":null}}"#
+    }
+
+    /// Codex sends a turn's `token_count` again, unchanged, whenever its rate limits move. Two turns that used the
+    /// same number of tokens are still two turns: the running total moved between them.
+    @Test func aRepeatedTokenCountEventIsCountedOnce() {
+        let jsonl = [turnContext(model: "gpt-5.3-codex"), event(total: 1100, input: 1000, output: 100), event(total: 1100, input: 1000, output: 100),
+                     event(total: 2200, input: 1000, output: 100), event(total: 2200, input: 1000, output: 100)].joined(separator: "\n")
+        #expect(priced(jsonl).entries.count == 2)
+    }
+
+    /// A session begun on a Codex that wrote events alone and continued on one that writes records keeps its first
+    /// turns, and the first recorded turn's own event is not a second turn.
+    @Test func eventsFromBeforeTheFirstRecordAreKept() {
+        let jsonl = [turnContext(model: "gpt-5.3-codex"), event(total: 1100, input: 1000, output: 100), event(total: 5600, input: 4000, output: 500),
+                     record("resp_a", input: 4000, cached: 0, output: 500), event(total: 5600, input: 4000, output: 500)].joined(separator: "\n")
+        #expect(priced(jsonl).entries.map(\.tokens.total) == [1100, 4500])
+    }
+
+    /// Only the first record's own event is that record's. A later response the size of an earlier turn is a turn of
+    /// its own, and the earlier one still tells which of a fork's turns are copies.
+    @Test func aLaterRecordTheSizeOfAnEarlierEventIsAnotherTurn() async throws {
+        let first = event(total: 1100, input: 1000, output: 100), second = event(total: 3300, input: 2000, output: 200)
+        let begun = [meta("t1"), turnContext(model: "gpt-5.3-codex"), first, second]
+        let later = record("resp_a", input: 1000, cached: 0, output: 100, at: "2026-09-01T14:40:00.000Z")
+        #expect(priced((begun + [later]).joined(separator: "\n")).entries.map(\.tokens.total) == [1100, 2200, 1100])
+        // The record's own event, said twice, is still that record's.
+        let own = event(total: 4400, input: 1000, output: 100, at: "2026-09-01T14:39:59.000Z")
+        #expect(priced((begun + [own, own, later]).joined(separator: "\n")).entries.map(\.tokens.total) == [1100, 2200, 1100])
+        let fork = [meta("t2", forkedFrom: "t1", at: "2026-09-01T14:30:00.000Z"), turnContext(model: "gpt-5.3-codex"), first, second,
+                    event(total: 6600, input: 3000, output: 300, at: "2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", begun + [later]), ("sessions", "2026-09-01T14-30-00-t2", fork)]) == [7700, 7700])
+    }
+
+    /// Newer records name the model of their own request, which is not always the turn's.
+    @Test func aRecordsOwnModelWinsOverTheTurns() {
+        let named = record("resp_a", input: 4000, cached: 0, output: 500).replacingOccurrences(of: #""response_id""#, with: #""model":"gpt-5.6-luna","response_id""#)
+        #expect(priced([turnContext(model: "gpt-5.3-codex"), named].joined(separator: "\n")).entries.first?.model == "gpt-5.6-luna")
+    }
+
     @Test func aTurnWithNoModelIsNotPricedAndIsNotGuessedAt() {
         let result = priced(record("resp_a", input: 10_000, cached: 0, output: 2000))
         #expect(result.entries.count == 1)
@@ -326,6 +385,86 @@ import Testing
         #expect(kept?.priceSources == [.builtIn(OpenAIPricing.snapshotDate)])
     }
 
+    /// The tokens a fresh scan counts today over the rollouts given as folder, name and contents, twice over the one
+    /// scanner so that its cache answers the second time.
+    func scanned(_ files: [(folder: String, name: String, jsonl: [String])]) async throws -> [Int] {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("notchmeter-codex-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        for file in files {
+            let folder = home.appendingPathComponent(file.folder)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(file.jsonl.joined(separator: "\n").utf8).write(to: folder.appendingPathComponent("rollout-\(file.name).jsonl"))
+        }
+        let scanner = CodexCostScanner(root: home, history: nil)
+        var totals: [Int] = []
+        for _ in 0..<2 {
+            let cost = await scanner.scan(now: now, weekStart: utc.startOfDay(for: now), calendar: utc)
+            totals.append(cost?.totals(.today).tokens.total ?? 0)
+        }
+        return totals
+    }
+
+    /// Archiving moves a session's rollout to `archived_sessions`, and its turns still happened. A file caught in
+    /// both folders is one session.
+    @Test func anArchivedSessionIsStillCounted() async throws {
+        let one = [meta("t1"), turnContext(model: "gpt-5.3-codex"), record("resp_a", input: 4000, cached: 0, output: 500)]
+        #expect(try await scanned([("archived_sessions", "2026-09-01T14-00-00-t1", one)]) == [4500, 4500])
+        #expect(try await scanned([("archived_sessions", "2026-09-01T14-00-00-t1", one), ("sessions/2026/09/01", "2026-09-01T14-00-00-t1", one)]) == [4500, 4500])
+    }
+
+    /// A fork's rollout opens with its parent's records, still under the parent's thread id. They are the parent's
+    /// turns whether or not the parent is there to be read: it can be older than the window.
+    @Test func aForkedSessionDoesNotCountItsParentsTurnsAgain() async throws {
+        let shared = record("resp_a", input: 10_000, cached: 8000, output: 2000)
+        let own = record("resp_b", input: 4000, cached: 0, output: 500).replacingOccurrences(of: #""thread_id":"t1""#, with: #""thread_id":"t2""#)
+        let parent = [meta("t1"), turnContext(model: "gpt-5.3-codex"), shared]
+        let fork = [meta("t2", forkedFrom: "t1"), meta("t1"), turnContext(model: "gpt-5.3-codex"), shared, own]
+        #expect(try await scanned([("sessions/2026/09/01", "2026-09-01T14-00-00-t1", parent), ("sessions/2026/09/01", "2026-09-01T14-30-00-t2", fork)]) == [16_500, 16_500])
+        #expect(try await scanned([("sessions/2026/09/01", "2026-09-01T14-30-00-t2", fork)]) == [4500, 4500])
+        // A copy under the fork's own thread id is still known by its response id.
+        let restamped = [meta("t2", forkedFrom: "t1"), turnContext(model: "gpt-5.3-codex"),
+                         shared.replacingOccurrences(of: #""thread_id":"t1""#, with: #""thread_id":"t2""#), own]
+        #expect(try await scanned([("sessions/2026/09/01", "2026-09-01T14-00-00-t1", parent), ("archived_sessions", "2026-09-01T14-30-00-t2", restamped)]) == [16_500, 16_500])
+    }
+
+    /// Events carry no id, so a fork's copies are matched by the running total, and only within one family of
+    /// sessions: two unrelated sessions that happen to open with the same turn are two turns.
+    @Test func aForkedSessionsEventsAreMatchedToItsParentAndToNoOther() async throws {
+        let opening = [turnContext(model: "gpt-5.3-codex"), event(total: 1100, input: 1000, output: 100)]
+        let parent = [meta("t1")] + opening
+        let fork = [meta("t2", forkedFrom: "t1", at: "2026-09-01T14:30:00.000Z")] + opening + [event(total: 3300, input: 2000, output: 200, at: "2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", parent), ("sessions", "2026-09-01T14-30-00-t2", fork)]) == [3300, 3300])
+        #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", parent), ("sessions", "2026-09-01T14-30-00-t3", [meta("t3")] + opening)]) == [2200, 2200])
+    }
+
+    /// Two sessions that part ways can each take a turn of the same size, which brings both to the same running
+    /// total. Only the turns a fork was made with are copies: a turn either side takes after that is its own.
+    @Test func turnsTakenAfterAForkAreEachCounted() async throws {
+        func opening(_ at: String) -> [String] { [turnContext(model: "gpt-5.3-codex"), event(total: 1100, input: 1000, output: 100, at: at)] }
+        func next(_ at: String) -> String { event(total: 2200, input: 1000, output: 100, at: at) }
+        let forked = "2026-09-01T14:20:00.000Z"
+        let parent = [meta("t1")] + opening("2026-09-01T14:00:00.000Z")
+        let one = [meta("t2", forkedFrom: "t1", at: forked)] + opening(forked) + [next("2026-09-01T14:21:00.000Z")]
+        let two = [meta("t3", forkedFrom: "t1", at: forked)] + opening(forked) + [next("2026-09-01T14:22:00.000Z")]
+        let files = [("sessions", "2026-09-01T14-00-00-t1", parent), ("sessions", "2026-09-01T14-20-00-t2", one), ("sessions", "2026-09-01T14-20-01-t3", two)]
+        #expect(try await scanned(files) == [3300, 3300])
+        // The parent goes on after the fork, and its next turn is the size of the fork's.
+        let carriedOn = parent + [next("2026-09-01T14:25:00.000Z")]
+        #expect(try await scanned([("sessions", "2026-09-01T14-00-00-t1", carriedOn), files[1]]) == [3300, 3300])
+        // A fork of the fork opens with both turns.
+        let third = [meta("t4", forkedFrom: "t2", at: "2026-09-01T14:30:00.000Z")] + opening("2026-09-01T14:30:00.000Z")
+            + [next("2026-09-01T14:30:00.000Z"), event(total: 5500, input: 3000, output: 300, at: "2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([files[0], files[1], ("sessions", "2026-09-01T14-30-00-t4", third)]) == [5500, 5500])
+        // With the parent gone, what its forks both open with is still counted once.
+        let other = [meta("t3", forkedFrom: "t1", at: forked)] + opening(forked) + [event(total: 4400, input: 3000, output: 300, at: "2026-09-01T14:22:00.000Z")]
+        #expect(try await scanned([files[1], ("sessions", "2026-09-01T14-20-01-t3", other)]) == [5500, 5500])
+        // And a turn the first fork had taken before the second was made is the first's own, though the second's next
+        // is the same size and so brings it to the same total.
+        let later = [meta("t3", forkedFrom: "t1", at: "2026-09-01T14:30:00.000Z")] + opening("2026-09-01T14:30:01.000Z") + [next("2026-09-01T14:31:00.000Z")]
+        #expect(try await scanned([files[1], ("sessions", "2026-09-01T14-30-00-t3", later)]) == [3300, 3300])
+        #expect(try await scanned([files[0], files[1], ("sessions", "2026-09-01T14-30-00-t3", later)]) == [3300, 3300])
+    }
+
     /// The history keeps the larger figure for a day, because a smaller one is normally a deleted rollout. A day
     /// priced at a guess is the exception: once a price is published for the model and every turn is still on
     /// disk, the day takes the published figure, here and on file. A rollout deleted after that lowers nothing.
@@ -360,9 +499,10 @@ import Testing
         #expect(abs((history.load(calendar: utc)[today]?.cost ?? 0) - atThePublishedPrice) < 1e-9)
     }
 
-    /// The rule under the test above, on its own: a lower recomputed day replaces the line on file only when that
-    /// line was guessed and the recomputed day still counts all of its tokens, in every bucket and for every model.
-    @Test func aLowerDayReplacesTheLineOnFileOnlyWhenItWasGuessedAndNothingIsMissing() {
+    /// The rule under the test above, on its own: a lower recomputed day replaces the line on file only when it still
+    /// counts all of that line's tokens, in every bucket and for every model, and the line's price is known to be wrong:
+    /// a guess, or another table's price for a model that table had no row for.
+    @Test func aLowerDayReplacesTheLineOnFileOnlyWhenNothingIsMissing() {
         func day(_ cost: Double, input: Int, models: [String: Int], sources: Set<PriceSource>) -> CostHistory.Record {
             CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: input), byModel: [:], byProject: [:], byModelTokens: models, priceSources: sources)
         }
@@ -374,11 +514,81 @@ import Testing
         #expect(!guessed.isRepriced(by: day(0.1, input: 150_000, models: ["codex-auto-review": 150_000], sources: [built])))
         // As many tokens, on another model: the guessed rollout was deleted and a cheaper one written since.
         #expect(!guessed.isRepriced(by: day(0.03, input: 300_000, models: ["gpt-6-luna": 300_000], sources: [built])))
-        // A line that was never guessed keeps its larger figure whatever is recomputed.
-        let exact = day(0.4, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])
-        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["gpt-6.2-sol": 200_000], sources: [built])))
+        // A line priced at a published row that was the wrong one is corrected too, on the same terms, for the two
+        // models that is known of. On any other a fast turn may have gone, and more standard ones come.
+        let older = PriceSource.builtIn("2026-08-01"), listed = PriceSource.catalog("2026-08-15")
+        #expect(!day(0.4, input: 200_000, models: ["claude-opus-5": 200_000], sources: [older])
+            .isRepriced(by: day(0.1, input: 220_000, models: ["claude-opus-5": 220_000], sources: [built])))
+        #expect(day(0.4, input: 200_000, models: ["us.anthropic.claude-sonnet-5-6-v1:0": 150_000, "claude-opus-5": 50_000], sources: [older])
+            .isRepriced(by: day(0.1, input: 200_000, models: ["us.anthropic.claude-sonnet-5-6-v1:0": 150_000, "claude-opus-5": 50_000], sources: [built])))
+        let exact = day(0.4, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [older])
+        #expect(!exact.isRepriced(by: day(0.1, input: 150_000, models: ["claude-opus-5-6": 150_000], sources: [built])))
+        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [built])))
+        #expect(exact.isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [older, listed])))
+        // An older build that knew the new table but kept the larger figure left both names on the line.
+        #expect(day(0.4, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [older, listed])
+            .isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [listed])))
+        // Under one table the same turns cost the same, so these are others: a fast turn went, more standard ones came.
+        #expect(!exact.isRepriced(by: day(0.1, input: 220_000, models: ["claude-opus-5-6": 220_000], sources: [older])))
+        // A table that is no longer there to read leaves a guess, and a guess corrects nothing.
+        #expect(!exact.isRepriced(by: day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [.family])))
         // A higher figure is not this rule's business; the ordinary larger-wins rule takes it.
         #expect(!guessed.isRepriced(by: day(0.5, input: 200_000, models: ["codex-auto-review": 200_000], sources: [built])))
+        // A model with a price on file that has none now is a price lost, not one corrected.
+        var both = exact, lost = day(0.1, input: 200_000, models: ["claude-opus-5-6": 200_000], sources: [built])
+        both.byModel = ["claude-opus-5-6": 0.4]
+        #expect(!both.isRepriced(by: lost))
+        lost.byModel = ["claude-opus-5-6": 0.1]
+        #expect(both.isRepriced(by: lost))
+    }
+
+    /// A line that knows its turns goes by them alone. The same turns at a lower figure are a corrected price, whatever
+    /// the tables are called; a turn gone is a deleted transcript, however much has been written since.
+    @Test func aSealedDayIsLoweredOnlyWhileEveryTurnItCountedIsThere() {
+        let noon = now
+        func day(_ cost: Double, _ turns: [(minute: Double, input: Int, speed: String?)], sources: Set<PriceSource> = [.overrides]) -> CostHistory.Record {
+            var record = CostHistory.Record(cost: cost, tokens: TokenBreakdown(), byModel: ["m": cost], byProject: [:], priceSources: sources)
+            for turn in turns {
+                record.tokens.input += turn.input
+                record.byModelTokens["m", default: 0] += turn.input
+                record.turns.add(at: noon.addingTimeInterval(turn.minute * 60), TokenBreakdown(input: turn.input), ["m", turn.speed])
+            }
+            return record
+        }
+        func sealed(_ record: CostHistory.Record) -> CostHistory.Record {
+            var line = record
+            line.seal = record.turns.seal
+            line.turns = CostHistory.Turns()
+            return line
+        }
+        let standard = (minute: 0.0, input: 1_000_000, speed: String?.none), fast = (minute: 1.0, input: 1_000_000, speed: Optional("fast"))
+        let saved = sealed(day(15, [standard, fast]))
+        // One price for both speeds, under the table's old name; and turns taken since the line was written.
+        #expect(saved.isRepriced(by: day(10, [standard, fast])))
+        #expect(saved.isRepriced(by: day(11, [standard, fast, (minute: 5, input: 100_000, speed: nil)])))
+        // The fast turn was deleted, and more standard ones than it held have come, under this table or a new one.
+        #expect(!saved.isRepriced(by: day(12, [standard, (minute: 5, input: 1_400_000, speed: nil)])))
+        #expect(!saved.isRepriced(by: day(12, [standard, (minute: 5, input: 1_400_000, speed: nil)], sources: [.catalog("2026-08-15")])))
+        // The same moment and tokens at the other speed is another turn, and so is one of another size.
+        #expect(!saved.isRepriced(by: day(10, [standard, (minute: 1, input: 1_000_000, speed: nil)])))
+        #expect(!saved.isRepriced(by: day(10, [standard, (minute: 1, input: 1_000_001, speed: "fast")])))
+        // A guess corrects nothing, and a model with no price left is a price lost.
+        #expect(!saved.isRepriced(by: day(10, [standard, fast], sources: [.family])))
+        var unpriced = day(0, [standard, fast])
+        unpriced.byModel = [:]
+        #expect(!saved.isRepriced(by: unpriced))
+        // Turns that share a millisecond are both counted, in either order.
+        #expect(day(1, [standard, standard]).turns.seal != day(1, [standard]).turns.seal)
+        #expect(day(1, [fast, standard]).turns == day(1, [standard, fast]).turns)
+    }
+
+    /// A vendor's own dollars name no table, so nothing here can call them wrong. A day of Cursor calls can state a
+    /// cost and no tokens, and another account's day, or a page cut short, would pass for the whole of it.
+    @Test func aDayInTheVendorsOwnDollarsIsNeverLowered() {
+        let costOnly = CostHistory.Record(cost: 5, tokens: TokenBreakdown(), byModel: ["m": 5], byProject: [:])
+        #expect(!costOnly.isRepriced(by: CostHistory.Record(cost: 1, tokens: TokenBreakdown(), byModel: ["m": 1], byProject: [:])))
+        let mixed = CostHistory.Record(cost: 5, tokens: TokenBreakdown(input: 100), byModel: ["m": 5], byProject: [:], byModelTokens: ["m": 100])
+        #expect(!mixed.isRepriced(by: CostHistory.Record(cost: 1, tokens: TokenBreakdown(input: 100), byModel: ["m": 1], byProject: [:], byModelTokens: ["m": 100])))
     }
 
     /// A session resumed for weeks keeps one rollout whose file is recent while most of its turns are older than

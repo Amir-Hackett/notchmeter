@@ -91,6 +91,40 @@ import Testing
         #expect(!CommandLineTool.parsed(self.report(pid: nil, generatedAt: now), tool: .claude).text.contains("prices:"))
     }
 
+    /// Asked for Claude, a report gives Claude's spend, not every tool's: read live, or narrowed from the app's own
+    /// report by the command and by the API. The figures that are only Claude's stay.
+    @Test func aReportForClaudeHoldsClaudesSpendAlone() throws {
+        func spend(_ tool: ToolID, _ source: CostSource, _ today: Double, _ month: Double, _ price: PriceSource) -> ProviderCost {
+            ProviderCost(tool: tool, source: source, ranges: [.today: RangeTotals(cost: today, priceSources: [price]), .last30Days: RangeTotals(cost: month, priceSources: [price])],
+                         daily: [DailySpend(day: now, cost: month, tokens: 1, topModel: nil)], lastHour: today, scannedAt: now)
+        }
+        let claude = CostSummary(today: 2, yesterday: 0, last30Days: 20, daily: [], lastHour: 2, typicalHourly: 0, burnMultiple: nil, unpricedModels: [], scannedAt: now,
+                                 week: WeekCost(start: now, cost: 9, perPercent: nil), sinceFirstUse: 40,
+                                 providers: [spend(.claude, .localTranscripts, 2, 20, .builtIn("2026-09-24"))])
+        let both = UsageReport(tools: [:], cost: claude.adding([spend(.codex, .localSessions, 3, 30, .builtIn("2026-12-01"))]), advice: [], now: now)
+        #expect((both.object["cost"] as? [String: Any]).flatMap { JSON.number($0["today"]) } == 5)
+        let written = try #require(UsageReport.decode(both.json))
+        let narrowed = [both.limited(to: .claude).json, written.limited(to: .claude).json, CommandLineTool.parsed(both.json, tool: .claude).data]
+        for data in narrowed {
+            let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let cost = try #require(root["cost"] as? [String: Any])
+            #expect(JSON.number(cost["today"]) == 2)
+            #expect(JSON.number(cost["last30Days"]) == 20)
+            #expect(JSON.number(cost["lastHour"]) == 2)
+            #expect(JSON.number(cost["sinceFirstUse"]) == 40)
+            #expect((cost["week"] as? [String: Any]).flatMap { JSON.number($0["cost"]) } == 9)
+            #expect(cost["priceSources"] as? [String] == ["builtIn:2026-09-24"])
+            #expect((cost["ranges"] as? [String: [String: Any]])?["last30Days"].flatMap { JSON.number($0["cost"]) } == 20)
+            #expect((cost["providers"] as? [[String: Any]])?.compactMap { $0["tool"] as? String } == ["claude"])
+        }
+        for data in [both.limited(to: .codex).json, written.limited(to: .codex).json, CommandLineTool.parsed(both.json, tool: .codex).data] {
+            #expect((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["cost"] == nil)
+        }
+        // A report with no spend of Claude's in it has none to give.
+        #expect(CostSummary.empty.adding([spend(.codex, .localSessions, 3, 30, .builtIn("2026-12-01"))]).claudeOnly == nil)
+        #expect(CostSummary.empty.claudeOnly == CostSummary.empty)
+    }
+
     @Test func installsASymlinkAndReplacesAStaleOne() throws {
         let fm = FileManager.default
         let dir = fm.temporaryDirectory.appendingPathComponent("notchmeter-cli-\(UUID().uuidString)")

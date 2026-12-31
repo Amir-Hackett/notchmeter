@@ -106,7 +106,7 @@ struct OpenCodeSessionState: Equatable, Sendable {
 /// `query_only` on, so nothing here can write, and never through a private copy, which for a database this size would
 /// cost a copy per read: while OpenCode runs its write-ahead log exists and a read-only connection shares it like
 /// any other reader, and while it does not the file is opened `immutable`, which neither locks nor creates a
-/// sidecar. Only the `message`, `session_message` and `session` tables are asked for, and only for the columns
+/// sidecar. Only the `message`, `session_message`, `session` and `session_v2` tables are asked for, and only for the columns
 /// named in the queries below; the same file's credential, account and prompt-input tables are never touched.
 enum OpenCodeStore {
     enum Failure: LocalizedError, Equatable {
@@ -141,10 +141,12 @@ enum OpenCodeStore {
                      directory: text(path?["cwd"]) ?? fallbackDirectory, tokens: object["tokens"], cost: JSON.number(object["cost"]))
     }
 
-    /// A `session_message.data` object of type `assistant` (the event-sourced session store 2026 builds added
-    /// beside `message`), whose model is `{id, providerID}` and whose tokens and cost are optional.
-    static func usage(v2 object: [String: Any], id fallbackID: String?, session: String?, directory: String?) -> OpenCodeUsage? {
-        guard object["type"] as? String == "assistant" else { return nil }
+    /// A `session_message.data` object (the event-sourced session store 2026 builds added beside `message`), whose
+    /// model is `{id, providerID}` and whose tokens and cost are optional. `type` is the row's own column: the stored
+    /// object leaves out both `type` and `id` (`SessionMessageData` in OpenCode's packages/core/src/session/sql.ts,
+    /// read at v2.7.0), though early builds wrote them. A `compaction` is a request too, with its own usage.
+    static func usage(v2 object: [String: Any], type column: String? = nil, id fallbackID: String?, session: String?, directory: String?) -> OpenCodeUsage? {
+        guard let type = column ?? object["type"] as? String, ["assistant", "compaction"].contains(type) else { return nil }
         let model = object["model"] as? [String: Any]
         let time = object["time"] as? [String: Any]
         return usage(id: text(object["id"]) ?? fallbackID, session: session, created: date(time?["created"]),
@@ -237,17 +239,26 @@ enum OpenCodeStore {
     static func failure(of error: [String: Any]) -> String {
         let name = error["name"] as? String
         let data = error["data"] as? [String: Any]
-        if name == "MessageAbortedError" { return "aborted" }
-        if JSON.number(data?["statusCode"]) == 429 { return "rate_limit" }
+        // `session_message` errors are `{type, message, status}`; `message` ones are `{name, data}`.
+        let type = error["type"] as? String
+        if name == "MessageAbortedError" || type == "aborted" { return "aborted" }
+        if JSON.number(data?["statusCode"]) == 429 || JSON.number(error["status"]) == 429 || type == "provider.rate-limit" { return "rate_limit" }
         return "error"
     }
 
     // MARK: - Reading
 
     /// Every assistant turn recorded since `since`, from every database and the legacy files, each once: a message
-    /// id met again (a database a channel switch left behind, legacy files a later build imported) is skipped, and
-    /// a session whose turns the `message` table holds is not read again from `session_message`. The problem is the
-    /// first database that could not be read, with whatever the others held.
+    /// id met again (a database a channel switch left behind, legacy files a later build imported) is skipped.
+    ///
+    /// The two message tables overlap in two ways. A build with `session_v2` copied each old turn across under its own
+    /// id and writes new ones to `session_message` alone, so the id settles it. Before that, `session_message` was a
+    /// second copy under ids of its own, so there a session the `message` table holds is not read again.
+    ///
+    /// A forked session opens with copies of its parent's turns, under new ids and their original times. Turns from
+    /// before the fork was made are the parent's, which is the rule OpenCode's own statistics use.
+    ///
+    /// The problem is the first database that could not be read, with whatever the others held.
     static func usage(data: URL, environment: [String: String] = ProcessInfo.processInfo.environment, since: Date) -> (usage: [OpenCodeUsage], problem: String?) {
         var seen: Set<String> = []
         var found: [OpenCodeUsage] = []
@@ -263,7 +274,15 @@ enum OpenCodeStore {
             do {
                 try withDatabase(url) { db in
                     let tables = try tableNames(db)
-                    let directories = tables.contains("session") ? try pairs(db, "SELECT id, directory FROM session") : [:]
+                    let current = tables.contains("session_v2")
+                    var directories = tables.contains("session") ? try pairs(db, "SELECT id, directory FROM session") : [:]
+                    var forked: [String: Double] = [:]
+                    if current {
+                        directories.merge(try pairs(db, "SELECT id, directory FROM session_v2")) { $1 }
+                        if try columnNames(db, "session_v2").contains("fork_session_id") {
+                            forked = try pairs(db, "SELECT id, time_created FROM session_v2 WHERE fork_session_id IS NOT NULL").compactMapValues(Double.init)
+                        }
+                    }
                     var v1Sessions: Set<String> = []
                     if tables.contains("message") {
                         for row in try rows(db, "SELECT id, session_id, data FROM message WHERE time_created >= ?1", floor) {
@@ -275,10 +294,11 @@ enum OpenCodeStore {
                         }
                     }
                     if tables.contains("session_message") {
-                        let query = "SELECT id, session_id, data FROM session_message WHERE type = 'assistant' AND time_created >= ?1"
+                        let query = "SELECT id, session_id, data, type, time_created FROM session_message WHERE type IN ('assistant', 'compaction') AND time_created >= ?1"
                         for row in try rows(db, query, floor) {
-                            guard let session = row[1], !v1Sessions.contains(session), let object = object(row[2]) else { continue }
-                            keep(usage(v2: object, id: row[0], session: session, directory: directories[session]))
+                            guard let session = row[1], current || !v1Sessions.contains(session), let object = object(row[2]) else { continue }
+                            if let fork = forked[session], let created = row[4].flatMap(Double.init), created < fork { continue }
+                            keep(usage(v2: object, type: row[3], id: row[0], session: session, directory: directories[session]))
                         }
                     }
                 }
@@ -328,49 +348,42 @@ enum OpenCodeStore {
             do {
                 try withDatabase(url) { db in
                     let tables = try tableNames(db)
-                    guard tables.contains("session") else { return }
-                    let columns = try columnNames(db, "session")
-                    let archived = columns.contains("time_archived") ? "time_archived" : "NULL"
-                    let title = titles ? "title" : "NULL"
-                    // A session row's own time_updated moves at the prompt (OpenCode's `touch` in
-                    // packages/opencode/src/session/prompt.ts, read 2026-09-24) and not as the turn's messages are
-                    // written, so a turn longer than the window would leave it mid-turn and read as vanished. A
-                    // session is inside the window when it, or any message of its, was written inside it. The
-                    // message tables are each scanned once for the ids rather than once per session row.
-                    var recent = ["time_updated >= ?1"]
-                    if tables.contains("message") { recent.append("id IN (SELECT session_id FROM message WHERE time_updated >= ?1)") }
-                    if tables.contains("session_message") { recent.append("id IN (SELECT session_id FROM session_message WHERE time_updated >= ?1)") }
-                    let query = "SELECT id, parent_id, directory, \(title), time_updated, \(archived) FROM session WHERE \(recent.joined(separator: " OR "))"
-                    for row in try rows(db, query, floor) {
-                        guard let id = row[0], found[id] == nil else { continue }
-                        var messages: [[String: Any]] = []
-                        var newestWrite = 0.0
-                        var prompted: Date?
-                        if tables.contains("message") {
-                            for message in try rows(db, "SELECT data, time_updated FROM message WHERE session_id = ?1 ORDER BY time_created DESC, id DESC LIMIT 8", id) {
-                                if let object = object(message[0]) { messages.append(object) }
-                                newestWrite = max(newestWrite, Double(message[1] ?? "") ?? 0)
+                    // A build with `session_v2` leaves the old table behind it, no longer written: the new one is read
+                    // first, and the old one only for a session it does not hold.
+                    for table in ["session_v2", "session"] where tables.contains(table) {
+                        let columns = try columnNames(db, table)
+                        let archived = columns.contains("time_archived") ? "time_archived" : "NULL"
+                        let title = titles ? "title" : "NULL"
+                        // A session row's own time_updated moves at the prompt (OpenCode's `touch` in
+                        // packages/opencode/src/session/prompt.ts, read 2026-09-24) and not as the turn's messages are
+                        // written, so a turn longer than the window would leave it mid-turn and read as vanished. A
+                        // session is inside the window when it, or any message of its, was written inside it. The
+                        // message tables are each scanned once for the ids rather than once per session row.
+                        var recent = ["time_updated >= ?1"]
+                        if tables.contains("message") { recent.append("id IN (SELECT session_id FROM message WHERE time_updated >= ?1)") }
+                        if tables.contains("session_message") { recent.append("id IN (SELECT session_id FROM session_message WHERE time_updated >= ?1)") }
+                        let query = "SELECT id, parent_id, directory, \(title), time_updated, \(archived) FROM \(table) WHERE \(recent.joined(separator: " OR "))"
+                        for row in try rows(db, query, floor) {
+                            guard let id = row[0], found[id] == nil else { continue }
+                            var messages: [[String: Any]] = []
+                            var newestWrite = 0.0
+                            var prompted: Date?
+                            // The table this build writes, and the other only where that one holds nothing.
+                            for source in table == "session_v2" ? ["session_message", "message"] : ["message", "session_message"]
+                            where messages.isEmpty && tables.contains(source) {
+                                let read = try source == "message" ? messageWindow(db, session: id) : sessionMessageWindow(db, session: id)
+                                messages = read.newest
+                                prompted = read.prompted
+                                newestWrite = max(newestWrite, read.written)
                             }
-                            // The newest prompt on its own (see `turn`): the message's own record names its role.
-                            let newest = "SELECT data FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'user' ORDER BY time_created DESC, id DESC LIMIT 1"
-                            prompted = try rows(db, newest, id).first.flatMap { object($0[0]) }.flatMap(promptTime)
+                            let updated = Date(timeIntervalSince1970: max(Double(row[4] ?? "") ?? 0, newestWrite) / 1000)
+                            let name = row[3].flatMap { $0.isEmpty || isPlaceholderTitle($0) ? nil : Hook.title(fromPrompt: $0) }
+                            found[id] = OpenCodeSessionState(id: id, parentID: row[1].flatMap { $0.isEmpty ? nil : $0 },
+                                                             directory: row[2].flatMap { $0.isEmpty ? nil : $0 }, title: name, updated: updated,
+                                                             archived: (Double(row[5] ?? "") ?? 0) > 0,
+                                                             turn: turn(newestFirst: messages, prompted: prompted, updated: updated, now: now))
+                            order.append(id)
                         }
-                        if messages.isEmpty, tables.contains("session_message") {
-                            let query = "SELECT data, time_updated FROM session_message WHERE session_id = ?1 AND type IN ('user', 'assistant') ORDER BY seq DESC LIMIT 8"
-                            for message in try rows(db, query, id) {
-                                if let object = object(message[0]) { messages.append(object) }
-                                newestWrite = max(newestWrite, Double(message[1] ?? "") ?? 0)
-                            }
-                            let newest = "SELECT data FROM session_message WHERE session_id = ?1 AND type = 'user' ORDER BY seq DESC LIMIT 1"
-                            prompted = try rows(db, newest, id).first.flatMap { object($0[0]) }.flatMap(promptTime)
-                        }
-                        let updated = Date(timeIntervalSince1970: max(Double(row[4] ?? "") ?? 0, newestWrite) / 1000)
-                        let name = row[3].flatMap { $0.isEmpty || isPlaceholderTitle($0) ? nil : Hook.title(fromPrompt: $0) }
-                        found[id] = OpenCodeSessionState(id: id, parentID: row[1].flatMap { $0.isEmpty ? nil : $0 },
-                                                         directory: row[2].flatMap { $0.isEmpty ? nil : $0 }, title: name, updated: updated,
-                                                         archived: (Double(row[5] ?? "") ?? 0) > 0,
-                                                         turn: turn(newestFirst: messages, prompted: prompted, updated: updated, now: now))
-                        order.append(id)
                     }
                 }
             } catch {
@@ -378,6 +391,32 @@ enum OpenCodeStore {
             }
         }
         return (order.compactMap { found[$0] }, problem)
+    }
+
+    /// A session's newest few messages, when its newest prompt was sent (read on its own: see `turn`), and the last
+    /// write to any of them in epoch milliseconds.
+    private typealias MessageWindow = (newest: [[String: Any]], prompted: Date?, written: Double)
+
+    /// From the `message` table, where the message's own record names its role.
+    private static func messageWindow(_ db: OpaquePointer, session: String) throws -> MessageWindow {
+        let read = try rows(db, "SELECT data, time_updated FROM message WHERE session_id = ?1 ORDER BY time_created DESC, id DESC LIMIT 8", session)
+        let newest = "SELECT data FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'user' ORDER BY time_created DESC, id DESC LIMIT 1"
+        return (read.compactMap { object($0[0]) }, try rows(db, newest, session).first.flatMap { object($0[0]) }.flatMap(promptTime),
+                read.compactMap { $0[1].flatMap(Double.init) }.max() ?? 0)
+    }
+
+    /// From the `session_message` table, where the row's column names the type and the stored object may not.
+    private static func sessionMessageWindow(_ db: OpaquePointer, session: String) throws -> MessageWindow {
+        let query = "SELECT data, time_updated, type FROM session_message WHERE session_id = ?1 AND type IN ('user', 'assistant') ORDER BY seq DESC LIMIT 8"
+        let read = try rows(db, query, session)
+        let newest = "SELECT data FROM session_message WHERE session_id = ?1 AND type = 'user' ORDER BY seq DESC LIMIT 1"
+        let messages = read.compactMap { row -> [String: Any]? in
+            guard var message = object(row[0]) else { return nil }
+            message["type"] = row[2]
+            return message
+        }
+        return (messages, try rows(db, newest, session).first.flatMap { object($0[0]) }.flatMap(promptTime),
+                read.compactMap { $0[1].flatMap(Double.init) }.max() ?? 0)
     }
 
     // MARK: - SQLite, read-only

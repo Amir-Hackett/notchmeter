@@ -566,7 +566,7 @@ actor CursorProvider: UsageProvider {
 
     /// `usageEventsDisplay[]`: `timestamp` (epoch milliseconds, as a string or a number), `model`, and the cost as
     /// `tokenUsage.totalCents` when the call was token-based, else the `usageBasedCosts` dollar string ("$0.05";
-    /// "-" and "Included" cost nothing). Token counts come from `tokenUsage` when present.
+    /// "-" and "Included" cost nothing), else `chargedCents`, what the seat was charged. Token counts come from `tokenUsage` when present.
     static func parseUsageEvents(_ data: Data) -> UsageEventPage {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return UsageEventPage() }
         guard let list = (root["usageEventsDisplay"] ?? root["usageEvents"] ?? root["events"]) as? [Any] else {
@@ -595,6 +595,9 @@ actor CursorProvider: UsageProvider {
             if cost == 0, let text = object["usageBasedCosts"] as? String {
                 cost = JSON.money(text) ?? 0
             }
+            // The charge stands in only for a price that is not there: a call priced at nothing, or included, cost nothing.
+            let priced = JSON.number(usage?["totalCents"])?.isFinite == true || (object["usageBasedCosts"] as? String)?.isEmpty == false
+            if !priced, let charged = JSON.number(object["chargedCents"]), charged.isFinite, charged > 0 { cost = charged / 100 }
             return UsageEvent(timestamp: timestamp, model: object["model"] as? String, tokens: tokens, costUSD: cost)
         }
         // A list with rows in it that yielded no events is a renamed per-event field (the likelier drift, since

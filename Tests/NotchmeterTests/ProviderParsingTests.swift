@@ -383,6 +383,14 @@ import Testing
         #expect(entry.dedupeKey == "m")
     }
 
+    /// Bedrock names a model behind its region or behind `global.`, and it is the same model at the same row.
+    @Test func aBedrockIdFindsItsModelWhateverItsRegion() {
+        for id in ["anthropic.claude-opus-5-6-v1:0", "us.anthropic.claude-opus-5-6-v1:0", "global.anthropic.claude-opus-5-6-v1:0", "apac.anthropic.claude-opus-5-6-v1:0"] {
+            #expect(ModelPricing.normalize(id) == "claude-opus-5-6-v1:0")
+            #expect(ModelPricing.rates(for: id) == ModelPricing.rates(for: "claude-opus-5-6"))
+        }
+    }
+
     @Test func summarizesByLocalDay() {
         let calendar = Calendar.current
         let now = calendar.date(from: DateComponents(year: 2026, month: 9, day: 1, hour: 12))!

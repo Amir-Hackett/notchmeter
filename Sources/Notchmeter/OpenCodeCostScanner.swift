@@ -25,7 +25,7 @@ actor OpenCodeCostScanner {
         let stored = history?.load(calendar: calendar) ?? [:]
         // A day whose sessions OpenCode has since deleted keeps the larger total the history remembers for it.
         var merged = stored
-        // A day that was guessed and whose turns are all still here takes the lower figure a published price gives it.
+        // A day whose turns are all still here takes the lower figure a corrected price gives it.
         for (day, record) in digest.days where (stored[day]?.cost ?? 0) <= record.cost + 1e-9 || stored[day]?.isRepriced(by: record) == true {
             merged[day] = record
         }
@@ -54,6 +54,9 @@ actor OpenCodeCostScanner {
             let cost = priced.cost ?? 0
             if priced.cost == nil { digest.unpriced.insert(turn.modelID ?? turn.providerID ?? CostShare.other) }
             let day = calendar.startOfDay(for: turn.timestamp)
+            // In place, ahead of the copy below: a copy sharing the day's hashes would have them all copied each turn.
+            digest.days[day, default: CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])]
+                .turns.add(at: turn.timestamp, turn.tokens, [turn.providerID, turn.modelID, "\(turn.contextTokens)", turn.recordedCost.map { "\($0)" }])
             var record = digest.days[day] ?? CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:])
             record.cost += cost
             record.tokens += turn.tokens

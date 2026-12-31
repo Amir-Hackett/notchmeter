@@ -92,7 +92,7 @@ enum CommandLineTool {
         if let tool, let tools = root["tools"] as? [[String: Any]] {
             root["tools"] = tools.filter { $0["tool"] as? String == tool.rawValue }
             root["advice"] = (root["advice"] as? [[String: Any]])?.filter { $0["tool"] as? String == tool.rawValue } ?? []
-            if tool != .claude { root["cost"] = nil }
+            root["cost"] = (root["cost"] as? [String: Any]).flatMap { UsageReport.cost($0, limitedTo: tool) }
         }
         let encoded = (try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes])) ?? data
         return (encoded, describe(root), Int32(JSON.number(root["exitCode"]) ?? 30))

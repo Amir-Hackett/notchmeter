@@ -360,6 +360,13 @@ import Testing
         #expect(Advisor.mainWindow(of: individual)?.id == "included")
     }
 
+    /// The amount charged is the last resort: a call's own price wins over it, a price of nothing included, and a call
+    /// that states no other price is not read as free.
+    @Test func aCallThatStatesOnlyItsChargeCostsThat() {
+        let json = #"{"usageEventsDisplay":[{"timestamp":"1756728000000","model":"m","chargedCents":3},{"timestamp":"1756728000000","model":"m","chargedCents":0,"tokenUsage":{"totalCents":12}},{"timestamp":"1756728000000","model":"m","chargedCents":7,"usageBasedCosts":"$0.05"},{"timestamp":"1756728000000","model":"m","chargedCents":0,"usageBasedCosts":"Included"},{"timestamp":"1756728000000","model":"m","chargedCents":"x"},{"timestamp":"1756728000000","model":"m","chargedCents":7,"usageBasedCosts":"Included"},{"timestamp":"1756728000000","model":"m","chargedCents":7,"usageBasedCosts":"$0.00"},{"timestamp":"1756728000000","model":"m","chargedCents":7,"tokenUsage":{"totalCents":0}}]}"#
+        #expect(CursorProvider.parseUsageEvents(Data(json.utf8)).events.map(\.costUSD) == [0.03, 0.12, 0.05, 0, 0, 0, 0, 0])
+    }
+
     @Test func usageEventsAreParsedPricedAndFoldedIntoDays() throws {
         let json = """
         {"totalUsageEventsCount":3,"usageEventsDisplay":[

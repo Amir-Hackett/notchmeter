@@ -47,8 +47,8 @@
       <p class="lede">The dollar figure in Claude Code's <code>/usage</code>, in its status line and in Notchmeter's Cost card is worked out on your Mac from token counts and a price table. It is an estimate by construction. Here is exactly how Notchmeter's is built, where it comes from, and every place it is known to part company with the bill.</p>
       <ul class="meta-strip">
         <li>Published <time datetime="2026-09-24">24 September 2026</time></li>
-        <li class="stamp">Tested on Notchmeter 0.9.41</li>
-        <li>Sources read 2026-09-01; rates 2026-09-24</li>
+        <li class="stamp">Tested on Notchmeter 0.9.42</li>
+        <li>Sources read 2026-09-01; rates 2026-12-31</li>
       </ul>
     </div>
   </header>
@@ -84,14 +84,14 @@
           <tr><th scope="row">Output</th><td><code>output_tokens</code> (thinking tokens are inside it)</td><td>output rate</td></tr>
           <tr><th scope="row">5-minute cache write</th><td><code>ephemeral_5m_input_tokens</code></td><td>1.25 × input</td></tr>
           <tr><th scope="row">1-hour cache write</th><td><code>ephemeral_1h_input_tokens</code></td><td>2 × input</td></tr>
-          <tr><th scope="row">Cache read</th><td><code>cache_read_input_tokens</code></td><td>0.1 × input (0.05 × on Opus 5.5; 0.025 × on Fable 5.1 and Mythos 5.1)</td></tr>
+          <tr><th scope="row">Cache read</th><td><code>cache_read_input_tokens</code></td><td>0.1 × input (0.05 × on Opus and Sonnet 5.5 and 5.6; 0.025 × on Fable and Mythos 5.1 and 5.2)</td></tr>
         </tbody>
       </table>
     </div>
-    <p>Three more rules come straight from Anthropic's pricing page and the Agent SDK's cost documentation. A response whose usage says <code>inference_geo: "us"</code> is multiplied by 1.1 on every bucket, because US-only inference on Claude 4.6 and later is billed at that premium. A web search adds $10 per 1,000 searches, after the multiplier, which never applies to a per-request fee. And a response marked <code>speed: "fast"</code> on Opus 5 or Opus 4.8 is priced at twice the standard rate, and on Opus 5.5 at the page's own fast rate, $8 input and $40 output, with its 0.05 × cache read applied to the fast input rate ($0.40).</p>
+    <p>Three more rules come straight from Anthropic's pricing page and the Agent SDK's cost documentation. A response whose usage says <code>inference_geo: "us"</code> is multiplied by 1.1 on every bucket, because US-only inference on Claude 4.6 and later is billed at that premium. A web search adds $10 per 1,000 searches, after the multiplier, which never applies to a per-request fee. And a response marked <code>speed: "fast"</code> on Opus 5 or Opus 4.8 is priced at twice the standard rate, and on Opus 5.5 and 5.6 at the page's own fast rate, $8 input and $40 output, with their 0.05 × cache read applied to the fast input rate ($0.40).</p>
     <div class="tablewrap" role="region" aria-label="Rates for five current models" tabindex="0">
       <table class="dtable">
-        <caption>Five of the rates, dollars per million tokens, from Anthropic's pricing page on 2026-09-24</caption>
+        <caption>Five of the rates, dollars per million tokens, from Anthropic's pricing page on 2026-12-31</caption>
         <thead><tr><th scope="col">Model</th><th scope="col" class="num">Input</th><th scope="col" class="num">Output</th><th scope="col" class="num">5m write</th><th scope="col" class="num">1h write</th><th scope="col" class="num">Cache read</th></tr></thead>
         <tbody>
           <tr><th scope="row">Fable 5.1</th><td class="num">10</td><td class="num">50</td><td class="num">12.50</td><td class="num">20</td><td class="num">0.25</td></tr>
@@ -130,7 +130,7 @@
 
     <h2 id="other-tools">Codex, OpenCode, Cursor, Copilot, Gemini CLI, Antigravity and Kimi Code</h2>
     <ul>
-      <li><strong>Codex</strong> is priced from its session rollouts at OpenAI's published standard-tier rates, with cached input taken out of <code>input_tokens</code> before it is priced so it is not charged twice. A model OpenAI lists no price for is priced at the listed model it is a version of, or at GPT-6.2 Sol's rate when there is none (Codex's background reviewer, <code>codex-auto-review</code>, is the usual case), and the card's price line then says <em>a family guess</em>. Codex run against another provider, a local model for example, is not guessed: an unlisted model there costs $0 and is listed as <em>Unpriced</em>. On a ChatGPT plan it is, like Claude's, the value of the work and not a bill.</li>
+      <li><strong>Codex</strong> is priced from its session rollouts at OpenAI's published standard-tier rates, with cached input and cache writes taken out of <code>input_tokens</code> before it is priced so that neither is charged twice. A model OpenAI lists no price for is priced at the listed model it is a version of, or at GPT-6.2 Sol's rate when there is none (Codex's background reviewer, <code>codex-auto-review</code>, is the usual case), and the card's price line then says <em>a family guess</em>. Codex run against another provider, a local model for example, is not guessed: an unlisted model there costs $0 and is listed as <em>Unpriced</em>. On a ChatGPT plan it is, like Claude's, the value of the work and not a bill.</li>
       <li><strong>OpenCode</strong> is read from its own database on this Mac, and nothing is asked of any server for it. A turn on OpenCode Go is priced at the Go page's rates, for a model that page lists; any other turn is worth the cost OpenCode recorded for it (on OpenCode Zen even a zero, since Zen's free models are free), and a turn it recorded at zero on Anthropic or OpenAI, as it does on a subscription, is priced at that vendor's list rate, like Claude Code's, with the same labelled guess for an OpenAI model that has no listed price. A turn priced none of those ways counts its tokens and not its dollars.</li>
       <li><strong>Cursor</strong> is not estimated at all. Every dollar on its row is the one Cursor itself put on that event in its own usage export, which is why the row says <em>billing export</em>.</li>
       <li><strong>GitHub Copilot</strong> is GitHub's own running count of AI credits, a cent each at GitHub's published rate, on seats GitHub meters that way.</li>
@@ -152,7 +152,7 @@
         <li><a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/accuracy.md">docs/accuracy.md</a>: every rule above, the full rate tables, and the golden tests that pin them.</li>
         <li>Anthropic, <a href="https://code.claude.com/docs/en/costs">Manage costs effectively</a> (Claude Code documentation), read 2026-09-01.</li>
         <li>Anthropic, <a href="https://code.claude.com/docs/en/agent-sdk/cost-tracking">Track cost and usage</a> (Agent SDK documentation), read 2026-09-01.</li>
-        <li>Anthropic, <a href="https://platform.claude.com/docs/en/about-claude/pricing">Pricing</a>, read 2026-09-01, and its rate table again on 2026-09-24; the rates on this page are from the 2026-09-24 snapshot.</li>
+        <li>Anthropic, <a href="https://platform.claude.com/docs/en/about-claude/pricing">Pricing</a>, read 2026-09-01, and its rate table again on 2026-12-31; the rates on this page are from that day.</li>
       </ul>
     </div>
   </div>

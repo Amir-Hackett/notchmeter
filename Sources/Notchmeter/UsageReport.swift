@@ -75,22 +75,38 @@ struct UsageReport {
     }
 
     /// The same report narrowed to one tool: its sessions come with it (each carries its tool), while the cost and
-    /// the history are Claude's alone.
+    /// the history are given for Claude alone, and hold Claude's figures alone.
     func limited(to tool: ToolID) -> UsageReport {
         if var raw {
             raw["tools"] = (raw["tools"] as? [[String: Any]])?.filter { $0["tool"] as? String == tool.rawValue } ?? []
             raw["advice"] = (raw["advice"] as? [[String: Any]])?.filter { $0["tool"] as? String == tool.rawValue } ?? []
             raw["sessions"] = (raw["sessions"] as? [[String: Any]])?.filter { $0["tool"] as? String == tool.rawValue } ?? []
-            if tool != .claude {
-                raw["cost"] = nil
-                raw["history"] = nil
-            }
+            raw["cost"] = (raw["cost"] as? [String: Any]).flatMap { Self.cost($0, limitedTo: tool) }
+            if tool != .claude { raw["history"] = nil }
             return UsageReport(raw: raw)
         }
-        return UsageReport(tools: tools.filter { $0.key == tool }, order: [tool], cost: tool == .claude ? cost : nil,
+        return UsageReport(tools: tools.filter { $0.key == tool }, order: [tool], cost: tool == .claude ? cost?.claudeOnly : nil,
                            advice: advice.filter { $0.tool == tool }, drains: drains, runOuts: runOuts,
                            accounts: accounts.filter { $0.tool == tool }, sessions: sessions.filter { $0.tool == tool },
                            history: tool == .claude ? history : nil, now: now)
+    }
+
+    /// A written report's `cost` narrowed as `limited(to:)` narrows a live one: nothing for a tool other than Claude,
+    /// and for Claude its own entry under `providers` in place of the total. The figures that are only ever Claude's
+    /// (the week, the block, the metering, since first use) stay. A report an older build wrote has no ranges per
+    /// tool, and then gives none rather than every tool's.
+    static func cost(_ cost: [String: Any], limitedTo tool: ToolID) -> [String: Any]? {
+        guard tool == .claude else { return nil }
+        guard let providers = cost["providers"] as? [[String: Any]], !providers.isEmpty else { return cost }
+        guard let own = providers.first(where: { $0["tool"] as? String == tool.rawValue }) else { return nil }
+        guard providers.count > 1 else { return cost }
+        var limited = cost
+        for key in ["today", "yesterday", "month", "last30Days", "last90Days", "lastHour", "typicalHourly", "burnMultiple",
+                    "unpricedModels", "priceSources", "ranges"] {
+            limited[key] = own[key]
+        }
+        limited["providers"] = [own]
+        return limited
     }
 
     /// Near: any limited window at 80 % or behind pace; hit: any at 100 %; no session: readings with nothing used.
@@ -212,6 +228,10 @@ struct UsageReport {
              "costPerMillionTokens": totals.costPerMillionTokens.map(Self.money) as Any,
              "byModel": shares(totals.models), "byProject": shares(totals.projects), "priceSources": totals.priceSources.map(\.key).sorted()]
         }
+        func ranges(_ totals: (CostRange) -> RangeTotals) -> [String: Any] {
+            ["today": range(totals(.today)), "yesterday": range(totals(.yesterday)), "week": range(totals(.week)),
+             "month": range(totals(.month)), "last30Days": range(totals(.last30Days)), "last90Days": range(totals(.last90Days))]
+        }
         var object: [String: Any] = [
             "currency": "USD",
             "today": Self.money(cost.today), "yesterday": Self.money(cost.yesterday), "last30Days": Self.money(cost.last30Days),
@@ -222,8 +242,7 @@ struct UsageReport {
             // The 30-day window's, the span the headline figures cover; each range below carries its own.
             "priceSources": cost.totals(.last30Days).priceSources.map(\.key).sorted(),
             "sinceFirstUse": Self.money(cost.sinceFirstUse), "firstUse": cost.firstUse.map(Oracle.timestamp) as Any,
-            "ranges": ["today": range(cost.totals(.today)), "yesterday": range(cost.totals(.yesterday)), "week": range(cost.totals(.week)),
-                       "month": range(cost.totals(.month)), "last30Days": range(cost.totals(.last30Days)), "last90Days": range(cost.totals(.last90Days))],
+            "ranges": ranges(cost.totals),
         ]
         if let week = cost.week {
             object["week"] = ["start": Oracle.timestamp(week.start), "cost": Self.money(week.cost), "perPercentOfWeekly": week.perPercent.map(Self.money) as Any]
@@ -244,7 +263,7 @@ struct UsageReport {
                     "week": Self.money(provider.totals(.week).cost), "month": Self.money(provider.totals(.month).cost),
                     "last30Days": Self.money(provider.totals(.last30Days).cost), "last90Days": Self.money(provider.totals(.last90Days).cost),
                     "byModel": shares(provider.totals(.last30Days).models), "unpricedModels": provider.unpricedModels.sorted(),
-                    "priceSources": provider.totals(.last30Days).priceSources.map(\.key).sorted(),
+                    "priceSources": provider.totals(.last30Days).priceSources.map(\.key).sorted(), "ranges": ranges(provider.totals),
                 ]
                 if let lastHour = provider.lastHour { entry["lastHour"] = Self.money(lastHour) }
                 if let typical = provider.typicalHourly { entry["typicalHourly"] = Self.money(typical) }

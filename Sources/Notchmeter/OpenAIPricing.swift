@@ -5,8 +5,8 @@ import os
 ///
 /// `cachedInput` is its own rate; a model the page prices without one (the `pro` tiers, which do not serve the
 /// prompt cache) carries the input rate there, so a cached count that should never arrive cannot come out cheaper
-/// than it was. `cacheWrite` is the price of *writing* the prompt cache, which OpenAI bills for GPT-5.6 and later
-/// and for nothing earlier, so every earlier row carries zero. `longContextThreshold` is the input-token count
+/// than it was. `cacheWrite` is the price of a token *written* to the prompt cache, which OpenAI sets apart for GPT-5.6
+/// and later. Every earlier row carries zero, which is no price of its own: the token is billed as the input it is. `longContextThreshold` is the input-token count
 /// above which the whole request is priced at the long-context tier, and is set only for the ids whose own page
 /// publishes that tier.
 struct OpenAIRates: Equatable, Sendable {
@@ -30,14 +30,16 @@ struct OpenAIRates: Equatable, Sendable {
         self.longContextThreshold = longContext
     }
 
-    /// Codex's buckets as this app stores them: `input` is the input OpenAI did not serve from the prompt cache,
+    /// Codex's buckets as this app stores them: `input` is the input OpenAI neither served from the prompt cache nor wrote to it,
     /// `cacheRead` the part it did, `output` everything the model wrote (reasoning tokens are inside it), and the
     /// cache-write buckets hold Codex's `cache_write_input_tokens`.
+    /// The long-context threshold is on the whole prompt, which is the three input buckets together.
     func cost(_ tokens: TokenBreakdown) -> Double {
-        let isLong = longContextThreshold.map { tokens.input + tokens.cacheRead > $0 } ?? false
+        let prompt = tokens.input + tokens.cacheRead + tokens.cacheWrite5m + tokens.cacheWrite1h
+        let isLong = longContextThreshold.map { prompt > $0 } ?? false
         let onInput = isLong ? Self.longInputMultiplier : 1
         var total = (Double(tokens.input) * input + Double(tokens.cacheRead) * cachedInput) * onInput
-        total += Double(tokens.cacheWrite5m + tokens.cacheWrite1h) * cacheWrite * onInput
+        total += Double(tokens.cacheWrite5m + tokens.cacheWrite1h) * (cacheWrite > 0 ? cacheWrite : input) * onInput
         total += Double(tokens.output) * output * (isLong ? Self.longOutputMultiplier : 1)
         return total / 1_000_000
     }
@@ -82,7 +84,7 @@ enum OpenAIPricing {
         "gpt-6-luna": OpenAIRates(input: 0.1, cachedInput: 0.01, output: 0.5, cacheWrite: 0.125, longContext: 272_000),
         "gpt-6-cyber": OpenAIRates(input: 20, cachedInput: 2, output: 100, cacheWrite: 25, longContext: 272_000),
         "gpt-6-rosalind": OpenAIRates(input: 10, cachedInput: 1, output: 50, cacheWrite: 12.5, longContext: 272_000),
-        // Cache writes are billed for GPT-5.6 and later only, at 1.25x the uncached input rate (the prompt-caching
+        // Cache writes have a rate of their own for GPT-5.6 and later only, at 1.25x the uncached input rate (the prompt-caching
         // guide's rule, and each of these four write rates is that arithmetic). The same pages publish the
         // >272K long-context tier for sol, terra and luna; cyber's own model page states the rule while the
         // pricing table repeats no long-context row for it.

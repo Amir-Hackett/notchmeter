@@ -196,7 +196,7 @@ enum PricingCatalog {
         if let cachedInput, cachedInput > input { throw Failure.entry("\(place) \(id): cachedInput is above input") }
         var cacheWrite = 0.0
         if let value = row["cacheWrite"] {
-            // Zero is a published fact here (OpenAI bills no cache write before GPT-5.6), so the write rate alone may be nothing.
+            // Zero is a published fact here (OpenAI adds no charge for a cache write before GPT-5.6), so the write rate alone may be nothing.
             guard let number = JSON.number(value), number.isFinite, number >= 0, number <= mostPerMillion else {
                 throw Failure.entry("\(place) \(id): cacheWrite must be 0 to \(Int(mostPerMillion))")
             }

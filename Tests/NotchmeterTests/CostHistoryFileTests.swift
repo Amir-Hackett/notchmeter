@@ -44,7 +44,7 @@ import Testing
         let built = PriceSource.builtIn("2026-09-24")
         let catalog = PriceSource.catalog("2026-10-01")
         func record(_ cost: Double, _ sources: Set<PriceSource>) -> CostHistory.Record {
-            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: 10), byModel: [:], byProject: [:], priceSources: sources)
+            CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: Int(cost * 10)), byModel: [:], byProject: [:], priceSources: sources)
         }
         func lines() throws -> [String] { String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").map(String.init) }
         history.record([day: record(10, [built])], existing: [:], calendar: Self.utc)
@@ -66,6 +66,179 @@ import Testing
         #expect(CostHistory.parse(older, tool: .claude, calendar: Self.utc).values.first?.priceSources == [])
         let dated = Data(#"{"day":"2026-09-19","tool":"claude","cost":1,\#(tokens),"byModel":{},"byProject":{},"priceSources":["builtIn:2026-09-24","family"]}"#.utf8)
         #expect(CostHistory.parse(dated, tool: .claude, calendar: Self.utc).values.first?.priceSources == [built, .family])
+    }
+
+    /// Through every layer: a day of transcripts priced at an override, the override corrected under the same name,
+    /// and the file. A transcript deleted before the next correction keeps the day at the figure it had.
+    @Test func aCorrectedOverrideLowersTheSavedDayWhileItsTurnsAreStillThere() async throws {
+        let dir = try Self.directory("history-seal")
+        defer { try? FileManager.default.removeItem(at: dir); ModelPricing.overrides = [:] }
+        let projects = dir.appendingPathComponent("projects/-Users-x-app")
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        let now = DateParsing.iso8601("2026-09-20T15:00:00Z")!
+        let day = Self.utc.startOfDay(for: now)
+        func write(_ name: String, at time: String, input: Int) throws {
+            try Data(#"{"type":"assistant","timestamp":"2026-09-20T\#(time):00.000Z","requestId":"\#(name)","message":{"id":"\#(name)","model":"claude-opus-5","usage":{"input_tokens":\#(input),"output_tokens":1}}}"#.utf8)
+                .write(to: projects.appendingPathComponent("\(name).jsonl"))
+        }
+        try write("a", at: "10:00", input: 1_000_000)
+        try write("b", at: "11:00", input: 1_000_000)
+        let file = dir.appendingPathComponent("daily.jsonl"), cache = dir.appendingPathComponent("cache.json")
+        let history = CostHistory(url: file, tool: .claude)
+        // A scanner of its own each time, so the turns come back from the cache on disk as well as from the transcripts.
+        func saved(at input: Double) async -> CostHistory.Record? {
+            ModelPricing.overrides = ["claude-opus-5": ModelRates(input: input, output: 0)]
+            _ = await ClaudeCostScanner(roots: [dir.appendingPathComponent("projects")], cacheURL: cache, history: history).scan(now: now, calendar: Self.utc)
+            return history.load(calendar: Self.utc)[day]
+        }
+        func lines() throws -> Int { String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count }
+        let wrong = await saved(at: 4)
+        #expect(wrong?.cost == 8)
+        #expect(wrong?.seal != nil)
+        #expect(await saved(at: 4) == wrong)
+        #expect(try lines() == 1)
+        let right = await saved(at: 3)
+        #expect(right?.cost == 6)
+        #expect(right?.priceSources == [.overrides])
+        #expect(right?.seal == wrong?.seal)
+        try FileManager.default.removeItem(at: projects.appendingPathComponent("b.jsonl"))
+        try write("c", at: "12:00", input: 1_500_000)
+        #expect(await saved(at: 2) == right)
+        #expect(try lines() == 2)
+    }
+
+    /// A line an older build wrote has no seal. One that still matches the turns on disk is given theirs, once; one
+    /// that does not is left alone.
+    @Test func aLineFromAnOlderBuildIsSealedOnceWhereItStillMatches() throws {
+        let dir = try Self.directory("history-unsealed")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("daily.jsonl")
+        let history = CostHistory(url: file, tool: .claude)
+        let day = Self.utc.startOfDay(for: DateParsing.iso8601("2026-09-20T12:00:00Z")!)
+        func record(_ input: Int) -> CostHistory.Record {
+            CostHistory.Record(cost: 1, tokens: TokenBreakdown(input: input), byModel: ["m": 1], byProject: [:], priceSources: [.overrides])
+        }
+        var live = record(10)
+        live.turns.add(at: day.addingTimeInterval(60), TokenBreakdown(input: 10), ["m"])
+        func lines() throws -> Int { String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count }
+        history.record([day: record(20)], existing: [:], calendar: Self.utc)
+        history.record([day: live], existing: history.load(calendar: Self.utc), calendar: Self.utc)
+        #expect(try lines() == 1)
+        #expect(history.load(calendar: Self.utc)[day]?.seal == nil)
+        history.record([day: record(10)], existing: [:], calendar: Self.utc)
+        for _ in 0..<2 { history.record([day: live], existing: history.load(calendar: Self.utc), calendar: Self.utc) }
+        #expect(try lines() == 3)
+        #expect(history.load(calendar: Self.utc)[day]?.seal == live.turns.seal)
+    }
+
+    /// A turn that started before the last one saved and finished after it, for less than a line is worth. The day is
+    /// saved again with a seal over both, so a corrected price still reaches it; a day that lost a turn is not.
+    @Test func aDayThatGainsAnEarlierTurnIsSealedAgainHoweverLittleItCost() throws {
+        let dir = try Self.directory("history-outgrown")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("daily.jsonl")
+        let history = CostHistory(url: file, tool: .opencode)
+        let day = Self.utc.startOfDay(for: DateParsing.iso8601("2026-12-20T12:00:00Z")!)
+        /// The day at so many dollars a million tokens, one turn a minute; a turn of a model with no price costs nothing.
+        func record(_ turns: [(minute: Double, input: Int, priced: Bool)], rate: Double) -> CostHistory.Record {
+            var record = CostHistory.Record(cost: 0, tokens: TokenBreakdown(), byModel: [:], byProject: [:], priceSources: [.overrides])
+            for turn in turns {
+                let cost = turn.priced ? Double(turn.input) / 1_000_000 * rate : 0, model = turn.priced ? "m" : "local"
+                record.cost += cost
+                record.tokens.input += turn.input
+                record.byModel[model, default: 0] += cost
+                record.byModelTokens[model, default: 0] += turn.input
+                record.turns.add(at: day.addingTimeInterval(turn.minute * 60), TokenBreakdown(input: turn.input), [model])
+            }
+            return record
+        }
+        func save(_ record: CostHistory.Record) throws -> (lines: Int, day: CostHistory.Record?) {
+            history.record([day: record], existing: history.load(calendar: Self.utc), calendar: Self.utc)
+            let lines = String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count
+            return (lines, history.load(calendar: Self.utc)[day])
+        }
+        let late = (minute: 1.0, input: 1_000_000, priced: true), early = (minute: 0.0, input: 100, priced: true)
+        let unpriced = (minute: 0.5, input: 5_000, priced: false)
+        #expect(try save(record([late], rate: 1.75)).lines == 1)
+        for _ in 0..<2 {
+            let grown = try save(record([early, late], rate: 1.75))
+            #expect(grown.lines == 2)
+            #expect(grown.day?.seal == record([early, late], rate: 1.75).turns.seal)
+        }
+        #expect(try save(record([early, unpriced, late], rate: 1.75)).lines == 3)
+        // Gone again, at the same cost: a deleted turn, so the line keeps its tokens and its seal.
+        let lost = try save(record([early, late], rate: 1.75))
+        #expect(lost.lines == 3)
+        #expect(lost.day?.tokens.input == 1_005_100)
+        #expect(try save(record([early, late], rate: 1)).lines == 3)
+        let corrected = try save(record([early, unpriced, late], rate: 1))
+        #expect(corrected.lines == 4)
+        #expect(abs((corrected.day?.cost ?? 0) - 1.0001) < 0.000001)
+        // Every turn gone and another of the same size here, at an earlier time: no growth, and no later price lowers it.
+        let kept = corrected.day?.seal
+        let other = [(minute: 0.7, input: 1_000_000, priced: true), (minute: 0.8, input: 100, priced: true), (minute: 0.9, input: 5_000, priced: false)]
+        for rate in [1, 0.5] {
+            let replaced = try save(record(other, rate: rate))
+            #expect(replaced.lines == 4)
+            #expect(replaced.day?.seal == kept)
+        }
+    }
+
+    /// A line can be written again for its metering or its price table alone. With its turn deleted and another of the
+    /// same size in its place, it keeps the seal of the turn it counted, and a corrected price does not lower it.
+    @Test func aLineWrittenAgainForSomethingElseKeepsTheSealOfTheTurnsItCounted() throws {
+        let dir = try Self.directory("history-metadata")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("daily.jsonl")
+        let history = CostHistory(url: file, tool: .claude)
+        let day = Self.utc.startOfDay(for: DateParsing.iso8601("2026-12-20T12:00:00Z")!)
+        func record(minute: Double, cost: Double, metering: Double? = nil, sources: Set<PriceSource> = [.overrides]) -> CostHistory.Record {
+            var record = CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: 100_000), byModel: ["m": cost], byProject: [:],
+                                            byModelTokens: ["m": 100_000], sessionTokensPerPercent: metering, priceSources: sources)
+            record.turns.add(at: day.addingTimeInterval(minute * 60), record.tokens, ["m"])
+            return record
+        }
+        func save(_ record: CostHistory.Record) throws -> (lines: Int, day: CostHistory.Record?) {
+            history.record([day: record], existing: history.load(calendar: Self.utc), calendar: Self.utc)
+            let lines = String(decoding: try Data(contentsOf: file), as: UTF8.self).split(separator: "\n").count
+            return (lines, history.load(calendar: Self.utc)[day])
+        }
+        let counted = record(minute: 1, cost: 0.4).turns.seal
+        #expect(try save(record(minute: 1, cost: 0.4)).lines == 1)
+        // Each of these is written once, however often it is read again, the last with less on disk than was counted.
+        for (lines, other) in [(2, record(minute: 0, cost: 0.4, metering: 900)), (3, record(minute: 0, cost: 0.4, sources: [.catalog("2026-12-20")])),
+                               (4, record(minute: 0, cost: 0.3, metering: 700))] {
+            for _ in 0..<2 {
+                let saved = try save(other)
+                #expect(saved.lines == lines)
+                #expect(saved.day?.seal == counted)
+                #expect(saved.day?.cost == 0.4)
+            }
+        }
+        let after = try save(record(minute: 0, cost: 0.2))
+        #expect(after.lines == 4)
+        #expect(after.day?.sessionTokensPerPercent == 700)
+        #expect(after.day?.priceSources == [.overrides, .catalog("2026-12-20")])
+        #expect(try save(record(minute: 1, cost: 0.2)).day?.cost == 0.2)
+    }
+
+    /// The seal's own rule: all of its turns, and at most one more ahead of the last of them.
+    @Test func aSealHoldsWithOneLateTurnAndNeverWithOneMissing() throws {
+        let day = DateParsing.iso8601("2026-12-20T00:00:00Z")!
+        func turns(_ list: [(minute: Double, input: Int)]) -> CostHistory.Turns {
+            var turns = CostHistory.Turns()
+            for turn in list { turns.add(at: day.addingTimeInterval(turn.minute * 60), TokenBreakdown(input: turn.input), ["m"]) }
+            return turns
+        }
+        let seal = try #require(turns([(1, 10), (5, 20)]).seal)
+        #expect(turns([(1, 10), (5, 20), (6, 1), (7, 1)]).holds(seal))
+        #expect(!turns([(1, 10), (5, 20), (6, 1)]).outgrows(seal))
+        #expect(turns([(1, 10), (3, 7), (5, 20)]).holds(seal))
+        #expect(turns([(1, 10), (3, 7), (5, 20)]).outgrows(seal))
+        for changed in [[(1, 10)], [(5, 20)], [(3, 10), (5, 20)], [(1, 11), (5, 20)], [(1, 10), (3, 20)], [(3, 7), (5, 20)], [(1, 10), (3, 7), (4, 7), (5, 20)], []] as [[(minute: Double, input: Int)]] {
+            #expect(!turns(changed).holds(seal), "\(changed)")
+            #expect(!turns(changed).outgrows(seal), "\(changed)")
+        }
     }
 
     /// The file exists but cannot be opened for writing. The days already in it must survive; the new ones may wait.
@@ -135,7 +308,7 @@ import Testing
     static let utc = DailyHistoryWrites.utc
 
     static func record(_ cost: Double) -> CostHistory.Record {
-        CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: 10), byModel: [:], byProject: [:])
+        CostHistory.Record(cost: cost, tokens: TokenBreakdown(input: Int(cost * 10)), byModel: [:], byProject: [:])
     }
 
     @Test func legacyAndNewFilesMergeAndTheNewerReadingWins() throws {
