@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "published": "2026-12-01",
+  "published": "2026-12-31",
   "unit": "USD per million tokens",
   "sources": {
     "anthropic": "https://platform.claude.com/docs/en/about-claude/pricing",
@@ -57,6 +57,16 @@
       "cacheRead": 1.0
     },
     {
+      "prefix": "claude-opus-5-6",
+      "effective": "2026-12-21",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "fastInput": 8,
+      "fastOutput": 40,
+      "fastCacheRead": 0.4
+    },
+    {
       "prefix": "claude-opus-5-5",
       "effective": "2026-09-24",
       "input": 4,
@@ -111,6 +121,13 @@
       "effective": "2026-09-24",
       "input": 15,
       "output": 75
+    },
+    {
+      "prefix": "claude-sonnet-5-6",
+      "effective": "2026-12-21",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1
     },
     {
       "prefix": "claude-sonnet-5-5",
