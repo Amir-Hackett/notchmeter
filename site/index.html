@@ -46,16 +46,13 @@
 <section class="hero plain">
   <div class="wrap">
     <span class="eyebrow"><span class="dot"></span>Free and open source · MIT</span>
-    <!-- The job first, the proof second (2026-09-24). The page used to open on the accuracy claim, "Every figure on
-         this panel is sourced, dated and tested", which is the right claim in the wrong place: it answers "can I
-         trust the number" before the reader knows what the number is for. The headline is now the job the app
-         does, the first line under it is the proof with the document one click away, and the menu-bar line and
-         the two-way line follow. The README's first screen says the same things in the same order, and a test
-         (ReleasePackagingTests, SiteParity) holds the four sentences identical in both files. -->
+    <!-- The job, one sentence, the button, the demo (2026-12-30). Until then three paragraphs stood between the
+         headline and the button, the accuracy document first among them, and the picture under them was cut off by
+         the fold on a laptop. The proof, the list of assistants and the menu-bar line open the next section, with
+         the panel they describe. A test (ReleasePackagingTests, SiteParity) holds the order here, and holds the
+         four sentences identical to the README's. -->
     <h1>Know which assistant is waiting,<br class="h1-break"> and whether you can afford the next task.</h1>
-    <p class="lede proof">Every figure sourced, dated and tested — here is the document: <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/accuracy.md">docs/accuracy.md</a>.</p>
-    <p class="lede" style="margin-bottom:14px">Usage meters for Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot, Kimi Code and OpenCode, and the sessions they are running, living in the MacBook notch or on any screen edge you prefer. Your menu bar ran out of room three apps ago. This one doesn't take any.</p>
-    <p class="lede">Answer Claude Code from the notch: approve or deny a permission request, pick the answer to a question, and jump back to the terminal it came from. Each part has its own switch in Settings; <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/hooks.md">docs/hooks.md</a> says what the hook sends and how it fails open.</p>
+    <p class="lede">Approve Claude Code from the notch without leaving your window, and see what is left on eight coding assistants before you start.</p>
     <div class="cta-row">
       <a class="btn btn-primary" href="https://github.com/Amir-Hackett/notchmeter/releases/latest/download/Notchmeter.dmg" data-mac-dmg>Download for macOS</a>
       <a class="btn btn-ghost" href="https://github.com/Amir-Hackett/notchmeter">View the source</a>
@@ -67,9 +64,22 @@
     <p class="cta-note" id="hero-note">macOS 15 or later · Apple silicon or Intel · no account, ever · <a href="#install">or with Homebrew</a></p>
 
     <figure class="shot">
-      <img src="img/demo.gif" alt="The rings beside the notch open into the usage panel when the pointer rests on them, showing cost, pace and advice, then close again.">
+      <img src="img/approve.gif" width="1200" height="675" alt="Claude Code asks for a permission while you write in another window. The notch says so, opens on the command, Allow is clicked, and the build carries on.">
+    </figure>
+    <figcaption>Allowing a command without leaving the window you are in. The notch is drawn by the app from sample data; the two windows are a mock-up.</figcaption>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>What is left, and what to do about it</h2>
+    <p class="section-lede proof">Every figure sourced, dated and tested — here is the document: <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/accuracy.md">docs/accuracy.md</a>.</p>
+    <p class="section-lede">Usage meters for Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot, Kimi Code and OpenCode, and the sessions they are running, living in the MacBook notch or on any screen edge you prefer. Your menu bar ran out of room three apps ago. This one doesn't take any.</p>
+    <figure class="shot panel-demo">
+      <img src="img/demo.gif" width="1800" height="1212" loading="lazy" alt="The rings beside the notch open into the usage panel when the pointer rests on them, showing cost, pace and advice, then close again.">
     </figure>
     <figcaption>Hover the rings beside the notch and the panel opens: cost, pace, projections and what to do next.</figcaption>
+    <p class="cta-note">Claude Code's questions can be answered there too, with a jump back to the terminal they came from. Each part has its own switch in Settings; <a href="https://github.com/Amir-Hackett/notchmeter/blob/main/docs/hooks.md">docs/hooks.md</a> says what the hook sends and how it fails open.</p>
   </div>
 </section>
 

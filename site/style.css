@@ -125,7 +125,7 @@ nav.links a.here { color: var(--text); }
 
 /* ---------- hero ---------- */
 
-.hero { padding: 86px 0 56px; text-align: center; }
+.hero { padding: 52px 0 56px; text-align: center; }
 
 .eyebrow {
   display: inline-flex;
@@ -163,8 +163,8 @@ h1 {
   line-height: 1.55;
 }
 
-/* The proof under the home page's headline: one line, at full strength, with the document it names. */
-.lede.proof { color: var(--text); margin-bottom: 14px; }
+/* The home page's proof: one line, at full strength, with the document it names. */
+.section-lede.proof { color: var(--text); margin-bottom: 14px; }
 
 .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; align-items: center; }
 
@@ -179,11 +179,11 @@ h1 {
   background: var(--shot-bg);
   box-shadow: 0 30px 80px -30px var(--shot-shadow);
 }
-.shot img { width: 100%; }
-/* The hero is the one shot narrower than the column it sits in: demo.gif is 900px wide against 1032px of
-   container, so a full-width rule scaled it up 15% and softened the only picture people see first. Every other
-   shot sits in a half-width column and is scaled down. */
-.hero .shot { max-width: 900px; }
+.shot img { width: 100%; height: auto; }
+/* The home page's two demos are narrower than the 1032px column: the approval one so that it stands with the button
+   on a laptop's first screen, the panel one because it is drawn for 900px. */
+.hero .shot { max-width: 860px; margin-top: 32px; }
+.panel-demo { max-width: 900px; margin-top: 32px; }
 
 figure { margin: 0; }
 figcaption { font-size: 13.5px; color: var(--text-faint); text-align: center; margin-top: 14px; line-height: 1.5; }
